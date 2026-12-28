@@ -14,7 +14,12 @@ docker volume create "$name" >/dev/null
 launch() {
   docker run --detach --name "$name" --env PORT=3489 --publish 127.0.0.1::3489 --volume "$name:/data" "$image" >/dev/null
   address="http://$(docker port "$name" 3489/tcp)"
-  curl -fsS --retry 12 --retry-connrefused --retry-delay 1 "$address/health"
+  # The published port can reset connections until the app starts listening.
+  if ! curl -fs --max-time 3 --retry 12 --retry-all-errors --retry-delay 1 --retry-max-time 15 "$address/health"; then
+    echo "Bookshelf did not become ready at $address" >&2
+    docker logs "$name" >&2
+    exit 1
+  fi
   docker exec "$name" sh -ec 'test "$(id -u)" -ne 0 && test -w /data && test -w /data/covers'
 }
 launch
