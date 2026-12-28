@@ -24,3 +24,7 @@
    ```
 
 Keep tags in increasing version order. The workflow refuses to replace an existing combined version. If a release needs a code fix, issue a new patch version. No workflow connects to a homelab or changes running services.
+
+## Resume an interrupted publication
+
+If GHCR already has both architecture tags but lacks the combined tag, open **Publish Bookshelf** in Actions. Select **Run workflow** on `main` and enter the existing Git tag, including the `v` prefix. This reruns the checks and verifies the platform, version and Git revision of both published images before combining them. Only workflow and documentation fixes under `.github/workflows/` and `docs/` may differ from the tagged tree. The resume operation leaves the original tag and architecture images untouched.
