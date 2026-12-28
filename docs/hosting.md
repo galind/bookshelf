@@ -25,14 +25,16 @@ docker run --rm --name bookshelf-trial -p 127.0.0.1:3000:3000 -v bookshelf_trial
 
 A fresh named volume inherits the image's writable `/data` directory. For a bind mount, provide an empty directory writable by UID 1000 and GID 1000. Change the internal `PORT` and port mapping together. `npm run test:container` checks a new named volume, access as a non-root user and book survival across replacement. It removes its own container, test volume and test image.
 
-## Future private deployment
+## Private deployment with Compose
 
-No registry publication is part of this checkout. Once a versioned image exists for the host architecture, copy [compose.example.yaml](../compose.example.yaml) and [.env.example](../.env.example) into a dedicated deployment directory as `compose.yaml` and `.env`. Set the registry owner, actual version tag, volume name and private hostname. The external [Compose network](https://docs.docker.com/compose/how-tos/networking/) named `proxy` must already exist and include Caddy. The example publishes no host ports.
+Use [the published image](https://github.com/galind/bookshelf/pkgs/container/bookshelf) on Linux AMD64 or ARM64. Copy [compose.example.yaml](../compose.example.yaml) and [.env.example](../.env.example) into a dedicated directory as `compose.yaml` and `.env`. The external Docker network `proxy` must already exist and include Caddy. The example publishes no host ports.
+
+Set `BOOKSHELF_HOST` to your private hostname without a scheme, port or path. The default `REGISTRY_OWNER=galind` and `BOOKSHELF_VERSION=1.0.0` select `ghcr.io/galind/bookshelf:1.0.0`. Keep `BOOKSHELF_VOLUME` stable between upgrades. Use a fresh name for each separate library. The optional email is sent to Open Library.
 
 ```sh
 docker compose config --quiet
 docker compose pull bookshelf
-docker compose up -d bookshelf
+docker compose up -d --wait bookshelf
 docker compose ps
 ```
 
@@ -45,6 +47,12 @@ Give Caddy the same `BOOKSHELF_HOST` in its own environment or substitute the ho
 ```
 
 Keep the service and its proxy restricted to trusted devices. There is no account or access control layer. Preserve the original Host and Origin. Compose sets `APP_ORIGIN` to the HTTPS origin. Avoid logging search query strings.
+
+Open `https://<your-private-host>/health` through the proxy and look for `{"ok":true}`. Open the library, add a test book and reload to check that writes work through Caddy. Camera scanning requires a trusted HTTPS connection or localhost.
+
+### Upgrade or roll back
+
+Back up the volume first using the steps below. Change `BOOKSHELF_VERSION` to the desired exact version, then repeat the pull and startup commands. Keep the previous image version and backup until you have checked the library. If a newer release migrated the database, restore the matching pre-upgrade backup into a new volume before starting the old version.
 
 ## Volume backup and restore
 

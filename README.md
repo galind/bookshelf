@@ -4,7 +4,19 @@ Bookshelf is a self-hosted reading tracker for one person. Search Open Library o
 
 ![Bookshelf's dark library grid with illustrated covers, reading statuses and star ratings](preview/library-1440.png)
 
-## Try it
+## Run with Docker
+
+The [first release](https://github.com/galind/bookshelf/releases/tag/v1.0.0) supports Linux AMD64 and ARM64. Start with an empty library at [localhost:3000](http://127.0.0.1:3000). Docker keeps your books and covers in a named volume.
+
+```sh
+docker run -d --name bookshelf --restart unless-stopped \
+  -p 127.0.0.1:3000:3000 -v bookshelf_library:/data \
+  ghcr.io/galind/bookshelf:1.0.0
+```
+
+For private HTTPS access, follow the [Compose and Caddy guide](docs/hosting.md#private-deployment-with-compose). Bookshelf has no sign-in screen. Keep it on a trusted network.
+
+## Try it with Node
 
 Use Node.js 24.14 or newer in the 24.x line and npm. On a fresh checkout run `npm ci` once.
 
@@ -38,6 +50,6 @@ Version 1 preserves UUIDs, metadata, edition and cover IDs, statuses, UTC creati
 
 - `npm run browsers` installs the Playwright browsers inside this checkout. Then `npm run check` runs formatting, lint, type checks, Node tests, the production build and Chromium and WebKit tests with isolated databases and catalog fixtures.
 - `npm run live` optionally checks a few public queries, edition choices and a cover against Open Library. `npm run screenshots` refreshes the preview images from fixtures.
-- `npm run test:container` builds and replaces a disposable container on a running local Docker engine. CI runs the same checks. [Verification notes](docs/work.md)
+- `npm run test:container` builds and replaces a disposable container on a running local Docker engine. CI runs the same checks. [Verification notes](docs/work.md) · [Release process](docs/releases.md)
 
 The local default is loopback. Configure `PORT`, `DATA_DIR`, production `HOST`, `DEMO_PORT` or optional `OPEN_LIBRARY_EMAIL` through the process environment. Set `APP_ORIGIN` to the external origin when using a reverse proxy. The [example environment](.env.example) is for Compose. **Use a trusted private network. Anyone who can reach the app can read and change the library.**

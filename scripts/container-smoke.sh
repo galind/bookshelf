@@ -2,14 +2,19 @@
 set -eu
 docker info >/dev/null
 name="bookshelf-check-$(node -p 'crypto.randomUUID()')"
-image="$name:local"
+# With an image argument, exercise the exact build that CI will publish.
+image=${1:-"$name:local"}
 cleanup() {
   docker container rm -f "$name" >/dev/null 2>&1 || true
   docker volume rm "$name" >/dev/null 2>&1 || true
-  docker image rm "$image" >/dev/null 2>&1 || true
+  if [ "$image" = "$name:local" ]; then
+    docker image rm "$image" >/dev/null 2>&1 || true
+  fi
 }
 trap cleanup EXIT
-docker build --tag "$image" .
+if [ "$image" = "$name:local" ]; then
+  docker build --tag "$image" .
+fi
 docker volume create "$name" >/dev/null
 launch() {
   docker run --detach --name "$name" --env PORT=3489 --publish 127.0.0.1::3489 --volume "$name:/data" "$image" >/dev/null
@@ -21,6 +26,7 @@ launch() {
     exit 1
   fi
   docker exec "$name" sh -ec 'test "$(id -u)" -ne 0 && test -w /data && test -w /data/covers'
+  curl -fsS "$address/" | grep -q '<title>Bookshelf</title>'
 }
 launch
 curl -fsS "$address/api/books" -H 'Content-Type: application/json' --data '{"title":"Replacement test","rating":0}'

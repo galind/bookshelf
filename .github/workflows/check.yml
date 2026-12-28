@@ -1,15 +1,24 @@
 name: Check Bookshelf
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: ['**']
+  workflow_call:
+
 permissions:
   contents: read
+
 jobs:
   checks:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
     env:
       PLAYWRIGHT_BROWSERS_PATH: .tmp/browsers
     steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-node@v5
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
           node-version: 24
           cache: npm
@@ -17,4 +26,41 @@ jobs:
       - run: npx playwright install --with-deps chromium webkit
       - run: npm run check
       - run: docker compose --env-file .env.example -f compose.example.yaml config --quiet
-      - run: npm run test:container
+
+  container:
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-24.04
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    env:
+      ARCH: ${{ matrix.arch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build native Linux image
+        run: |
+          docker build --provenance=false -t "bookshelf:$ARCH" \
+            --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
+            --label "org.opencontainers.image.revision=$GITHUB_SHA" \
+            --label "org.opencontainers.image.version=$(jq -r .version package.json)" \
+            --label "org.opencontainers.image.description=A self-hosted personal reading tracker with Open Library search and SQLite" .
+          test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "bookshelf:$ARCH")" = "linux/$ARCH"
+      - name: Test non-root access and persistence across container replacement
+        run: npm run test:container -- "bookshelf:$ARCH"
+      - name: Save tested release image
+        if: github.ref_type == 'tag'
+        run: docker image save -o "$ARCH.tar" "bookshelf:$ARCH"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: github.ref_type == 'tag'
+        with:
+          name: image-${{ matrix.arch }}
+          path: ${{ matrix.arch }}.tar
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 1
