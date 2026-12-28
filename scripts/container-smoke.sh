@@ -1,0 +1,26 @@
+#!/bin/sh
+set -eu
+docker info >/dev/null
+name="bookshelf-check-$(node -p 'crypto.randomUUID()')"
+image="$name:local"
+cleanup() {
+  docker container rm -f "$name" >/dev/null 2>&1 || true
+  docker volume rm "$name" >/dev/null 2>&1 || true
+  docker image rm "$image" >/dev/null 2>&1 || true
+}
+trap cleanup EXIT
+docker build --tag "$image" .
+docker volume create "$name" >/dev/null
+launch() {
+  docker run --detach --name "$name" --env PORT=3489 --publish 127.0.0.1::3489 --volume "$name:/data" "$image" >/dev/null
+  address="http://$(docker port "$name" 3489/tcp)"
+  curl -fsS --retry 12 --retry-connrefused --retry-delay 1 "$address/health"
+  docker exec "$name" sh -ec 'test "$(id -u)" -ne 0 && test -w /data && test -w /data/covers'
+}
+launch
+curl -fsS "$address/api/books" -H 'Content-Type: application/json' --data '{"title":"Replacement test","rating":0}'
+docker stop "$name"
+docker container rm "$name"
+launch
+curl -fsS "$address/api/books" | node -e 'require("node:stream/consumers").json(process.stdin).then(b=>{if(b.length!==1||b[0].title!=="Replacement test"||b[0].rating!==0)process.exit(1)})'
+echo "Container replaced. Book and explicit zero survived."

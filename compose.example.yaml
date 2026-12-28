@@ -1,0 +1,18 @@
+services:
+  bookshelf:
+    image: ghcr.io/${REGISTRY_OWNER:?set REGISTRY_OWNER}/bookshelf:${BOOKSHELF_VERSION:?pin a release}
+    restart: unless-stopped
+    environment:
+      PORT: '3000'
+      APP_ORIGIN: https://${BOOKSHELF_HOST:?set BOOKSHELF_HOST}
+      OPEN_LIBRARY_EMAIL: ${OPEN_LIBRARY_EMAIL:-}
+    volumes:
+      - library:/data
+    networks:
+      - proxy
+volumes:
+  library:
+    name: ${BOOKSHELF_VOLUME:-bookshelf_library}
+networks:
+  proxy:
+    external: true

@@ -1,0 +1,56 @@
+{
+  "name": "bookshelf",
+  "private": true,
+  "version": "1.0.0",
+  "type": "module",
+  "engines": {
+    "node": ">=24.14.0"
+  },
+  "scripts": {
+    "dev": "node scripts/dev.ts",
+    "start": "node server/main.ts",
+    "demo": "npm run build && node scripts/demo.ts",
+    "format": "prettier --write .",
+    "format:check": "prettier --check .",
+    "lint": "eslint .",
+    "typecheck": "tsc --noEmit",
+    "test": "node --test tests/*.test.ts",
+    "test:e2e": "PLAYWRIGHT_BROWSERS_PATH=.tmp/browsers playwright test",
+    "build": "vite build",
+    "check": "npm run format:check && npm run lint && npm run typecheck && npm test && npm run build && npm run test:e2e",
+    "live": "node scripts/live.ts",
+    "booklogr": "node scripts/booklogr.ts",
+    "browsers": "PLAYWRIGHT_BROWSERS_PATH=.tmp/browsers playwright install chromium webkit",
+    "test:container": "sh scripts/container-smoke.sh",
+    "screenshots": "npm run build && PLAYWRIGHT_BROWSERS_PATH=.tmp/browsers node scripts/preview.ts",
+    "demo:stop": "node -e \"require('node:fs').rmSync('.demo/server.pid',{force:true})\""
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "sharp": "^0.35.6",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.14.1",
+    "@eslint/js": "^10.0.1",
+    "@fontsource-variable/dm-sans": "^6.0.1",
+    "@fontsource-variable/eb-garamond": "^6.0.1",
+    "@playwright/test": "^1.66.1",
+    "@types/express": "^5.0.6",
+    "@types/node": "^24.19.5",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "@vitejs/plugin-react": "^6.4.0",
+    "@zxing/library": "^0.23.0",
+    "eslint": "^10.17.0",
+    "eslint-plugin-react-hooks": "^7.1.1",
+    "jsbarcode": "^3.12.3",
+    "lucide-react": "^1.96.0",
+    "prettier": "^3.10.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "typescript": "^6.0.3",
+    "typescript-eslint": "^8.77.0",
+    "vite": "^8.4.6"
+  }
+}
