@@ -1,33 +1,22 @@
 import { useState } from 'react'
 import { Download, Upload } from 'lucide-react'
 import type { ImportReport } from '../shared/model.ts'
-import { api, message, type Library } from './library.ts'
+import { message, type Library } from './library.ts'
 import { Spinner } from './ui.tsx'
 
 export function Settings({ lib }: { lib: Library }) {
   const [file, setFile] = useState<File>()
   const [report, setReport] = useState<ImportReport>()
   const [error, setError] = useState('')
-  const [busy, setBusy] = useState(false)
+  const { busy } = lib
   async function run() {
     if (!file || busy) return
-    setBusy(true)
+    setReport(undefined)
     setError('')
     try {
-      if (file.size > 32 * 1024 * 1024) throw new Error('Choose a file smaller than 32 MB.')
-      const body = await file.text()
-      setReport(
-        await api<ImportReport>('import', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body,
-        }),
-      )
-      await lib.reload()
+      setReport(await lib.importBooks(file))
     } catch (e) {
       setError(message(e))
-    } finally {
-      setBusy(false)
     }
   }
   return (
