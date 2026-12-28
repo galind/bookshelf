@@ -7,6 +7,7 @@ import { DatabaseSync } from 'node:sqlite'
 import test, { type TestContext } from 'node:test'
 import express from 'express'
 import { openLibrary, validateBackup } from '../server/library.ts'
+import { Catalog } from '../server/provider-catalog.ts'
 import { emptyMetadata, statuses, type Backup, type Book } from '../shared/model.ts'
 
 function scratch(t: TestContext) {
@@ -155,6 +156,52 @@ test('all eleven half-star values and unrated survive API, SQL, status changes, 
   assert.deepEqual(reopened.exportBackup(), exported)
 })
 
+test('a long provider result fits a single save and round trips through the version 1 backup', async (t) => {
+  const edition = {
+    key: '/books/OL1234567890123456M',
+    title: 't'.repeat(1023) + '📚',
+    publisher: ['p'.repeat(513)],
+    cover_i: 2_000_000_000,
+  }
+  const work = {
+    key: '/works/OL1234567890123456W',
+    author_name: ['a'.repeat(1024), 'Another author'],
+    editions: { docs: [edition] },
+  }
+  const catalog = new Catalog(async () => Response.json({ docs: [work] }))
+  const [{ editionCount, ...details }] = await catalog.search('long title')
+  assert.equal(editionCount, 1)
+  assert.equal(details.title.length, 1024)
+  assert(details.title.isWellFormed())
+  assert.equal(details.author.length, 1024)
+  assert.equal(details.publisher.length, 512)
+  assert.equal(details.coverId, null)
+  assert.equal(details.workId, 'OL1234567890123456W')
+  assert.equal(details.editionId, 'OL1234567890123456M')
+
+  const app = await serve(t)
+  const book = await app.json('POST', '/books', details)
+  assert.partialDeepStrictEqual(book, details)
+  const backup = await app.json<Backup>('GET', '/export')
+  const restored = await serve(t)
+  assert.equal(restored.importBackup(backup).imported, 1)
+  assert.deepEqual(restored.exportBackup(), { version: 1, books: [book] })
+})
+
+test('stored metadata allows the full input range including reserved demo cover IDs', async (t) => {
+  const app = await serve(t)
+  const book = await app.json('POST', '/books', {
+    title: 'Example',
+    isbn: '0' + '-'.repeat(118) + '140328726',
+    language: 'L'.repeat(128),
+    year: 'Y'.repeat(64),
+    coverId: 2_147_483_647,
+  })
+  assert.equal(book.isbn, '0140328726')
+  assert.equal(book.coverId, 2_147_483_647)
+  assert.deepEqual(app.exportBackup().books, [book])
+})
+
 test('invalid input cannot change existing data, ratings must be integers in [0,10] or null', async (t) => {
   const app = await serve(t)
   const book = await app.json('POST', '/books', { title: 'First', rating: 0 })
@@ -165,10 +212,17 @@ test('invalid input cannot change existing data, ratings must be integers in [0,
     { title: '\ud800' },
     { title: 't'.repeat(1025) },
     { author: ['x'] },
+    { author: 'a'.repeat(1025) },
+    { publisher: 'p'.repeat(513) },
+    { language: 'L'.repeat(129) },
+    { isbn: '0' + '-'.repeat(119) + '140328726' },
     { isbn: '9780140328720' },
     { isbn: 'ISBN -' },
     { year: 1985 },
+    { year: 'Y'.repeat(65) },
     { editionId: '../OL301M' },
+    { editionId: 'OL12345678901234567M' },
+    { workId: 'OL12345678901234567W' },
     { workId: 'OL301M' },
     { coverId: 0 },
     { coverId: 1.5 },

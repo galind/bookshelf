@@ -6,6 +6,7 @@ import { DatabaseSync } from 'node:sqlite'
 import { pathToFileURL } from 'node:url'
 import { parseArgs } from 'node:util'
 import { isbnKey, isIsbn, normalizeIsbn } from '../shared/isbn.ts'
+import { textLimits } from '../shared/metadata.ts'
 import { emptyMetadata, labels, statuses, type Backup, type Status } from '../shared/model.ts'
 import { validateBackup } from '../server/library.ts'
 
@@ -147,11 +148,11 @@ function convert(db: DatabaseSync, snapshotTime: string): Backup {
     if (
       typeof row.title !== 'string' ||
       !row.title.trim() ||
-      row.title.trim().length > 1024 ||
+      row.title.trim().length > textLimits.title ||
       row.title.includes('\0')
     )
       errors.push(label + 'Invalid title.')
-    if (typeof author !== 'string' || author.trim().length > 1024 || author.includes('\0'))
+    if (typeof author !== 'string' || author.trim().length > textLimits.author || author.includes('\0'))
       errors.push(label + 'Invalid author.')
     if ((row.isbn !== null && typeof row.isbn !== 'string') || (isbn && !isIsbn(isbn)))
       errors.push(label + 'Invalid ISBN.')

@@ -2,6 +2,7 @@ import { useRef, useState, type PointerEvent } from 'react'
 import { BookCopy, Minus, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Metadata, type Status, type Book } from '../shared/model.ts'
 import { isIsbn, normalizeIsbn } from '../shared/isbn.ts'
+import { maxCoverId, textLimits } from '../shared/metadata.ts'
 import { findMatches, metadata, type Library } from './library.ts'
 import { Cover, Spinner, StatusPicker } from './ui.tsx'
 
@@ -256,11 +257,7 @@ export function Editor({
   const [warning, warn] = useState<Book>()
   const [cover, setCover] = useState(fields.coverId?.toString() ?? '')
   const [error, setError] = useState('')
-  function input(
-    key: 'title' | 'author' | 'publisher' | 'isbn' | 'year' | 'language',
-    label: string,
-    maxLength: number,
-  ) {
+  function input(key: keyof typeof textLimits, label: string) {
     return (
       <label>
         {label}
@@ -268,7 +265,7 @@ export function Editor({
           type="text"
           data-focus={key === 'title' || undefined}
           required={key === 'title'}
-          maxLength={maxLength}
+          maxLength={textLimits[key]}
           value={fields[key]}
           onChange={(e) => {
             setFields({ ...fields, [key]: e.target.value })
@@ -282,7 +279,7 @@ export function Editor({
   async function submit() {
     if (!fields.title.trim()) return setError('Enter a title to save the book.')
     if (fields.isbn.trim() && !isIsbn(fields.isbn)) return setError('Check the ISBN or leave it blank.')
-    if (cover && (!/^\d+$/.test(cover) || Number(cover) < 1 || Number(cover) > 2147483647))
+    if (cover && (!/^\d+$/.test(cover) || Number(cover) < 1 || Number(cover) > maxCoverId))
       return setError('Enter a valid Open Library cover ID or leave it blank.')
     const { exact, similar } = findMatches(
       lib.books.filter((b) => b.id !== book?.id),
@@ -308,8 +305,8 @@ export function Editor({
     >
       <div className="scroll">
         {!book && <p>Only a title is required.</p>}
-        {input('title', 'Title', 1024)}
-        {input('author', 'Author', 1024)}
+        {input('title', 'Title')}
+        {input('author', 'Author')}
         {!book && (
           <div className="field">
             Reading status
@@ -323,18 +320,18 @@ export function Editor({
         )}
         <details open={!!book || isbnQuery || undefined}>
           <summary>Edition &amp; cover</summary>
-          {input('isbn', 'ISBN', 128)}
+          {input('isbn', 'ISBN')}
           <div className="pair">
-            {input('year', 'Year', 64)}
-            {input('language', 'Language', 128)}
+            {input('year', 'Year')}
+            {input('language', 'Language')}
           </div>
-          {input('publisher', 'Publisher', 512)}
+          {input('publisher', 'Publisher')}
           <label>
             Open Library cover ID
             <input
               inputMode="numeric"
               value={cover}
-              maxLength={10}
+              maxLength={String(maxCoverId).length}
               onChange={(e) => {
                 setCover(e.target.value)
                 setError('')

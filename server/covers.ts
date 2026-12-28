@@ -2,14 +2,11 @@ import { randomUUID } from 'node:crypto'
 import { mkdir, readFile, rename, rm, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import sharp from 'sharp'
+import { isProviderCoverId } from '../shared/metadata.ts'
 import { MemoryCache, readLimited, retryAt, userAgent } from './provider-http.ts'
 
 const imageLimit = 3 * 1024 * 1024
 const pixels = 12_000_000
-
-export function validCoverId(id: number): boolean {
-  return Number.isInteger(id) && id > 0 && id < 2_000_000_000
-}
 
 // The Covers API redirects older jackets via a ZIP on archive.org and then
 // a rotating Internet Archive media node. Only accept that specific route.
@@ -69,7 +66,7 @@ export class Covers {
   }
 
   async get(dataDir: string, id: number, save: boolean): Promise<Buffer | null> {
-    if (!validCoverId(id)) return null
+    if (!isProviderCoverId(id)) return null
     const dir = join(dataDir, 'covers')
     const path = join(dir, id + '.jpg')
     try {

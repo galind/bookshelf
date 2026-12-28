@@ -298,11 +298,13 @@ test('cover requests follow only the expected Archive path and persist validated
   ]
   let i = 0
   const store = new Covers(async (url, init) => {
-    assert.equal(String(url), urls[i])
+    const expected = urls[i++]
+    assert.equal(String(url), expected)
     assert.equal(init?.redirect, 'manual')
-    i++
     return i < urls.length ? redirect(urls[i]) : png()
   })
+  assert.equal(await store.get(dir, 2_000_000_001, true), null)
+  assert.equal(i, 0)
   const sample = await store.get(dir, 15152634, false)
   assert.ok(sample)
   assert.equal((await sharp(sample).metadata()).format, 'jpeg')

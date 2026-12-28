@@ -1,5 +1,6 @@
 import { Router } from 'express'
 import { resolve } from 'node:path'
+import { demoCoverBase } from '../shared/metadata.ts'
 import { emptyMetadata, type Backup, type Status } from '../shared/model.ts'
 
 const shelf: [string, string, string, Status, number | null, string?][] = [
@@ -35,7 +36,7 @@ export const seed: Backup = {
       status,
       rating,
       language,
-      coverId: i < 12 ? 2_000_000_001 + i : null,
+      coverId: i < 12 ? demoCoverBase + i + 1 : null,
       createdAt: date,
       updatedAt: date,
     }
@@ -44,7 +45,7 @@ export const seed: Backup = {
 export function jackets() {
   const router = Router()
   router.get('/covers/:id', (req, res, next) => {
-    const number = Number(req.params.id) - 2_000_000_000
+    const number = Number(req.params.id) - demoCoverBase
     if (!Number.isInteger(number) || number < 1 || number > 12) return next()
     res.sendFile(number + '.webp', { root: resolve(import.meta.dirname, 'covers') })
   })
