@@ -5,7 +5,7 @@ on:
   workflow_dispatch:
     inputs:
       resume_tag:
-        description: Finish a tagged release whose two architecture images are already on GHCR
+        description: Resume an existing stable Git tag from main (writes to GHCR)
         type: string
         required: true
 
@@ -16,88 +16,77 @@ concurrency:
   group: bookshelf-ghcr
   cancel-in-progress: false
 
+env:
+  RELEASE_TAG: ${{ inputs.resume_tag || github.ref_name }}
+
 jobs:
-  version:
+  prepare:
     if: >-
-      (github.event_name == 'push' && github.event.created && !github.event.deleted) ||
-      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main')
+      github.repository == 'galind/bookshelf' &&
+      ((github.event_name == 'push' && github.event.created && !github.event.deleted && !github.event.forced) ||
+      (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-24.04
+    timeout-minutes: 5
     outputs:
-      number: ${{ steps.validate.outputs.number }}
-      revision: ${{ steps.validate.outputs.revision }}
+      revision: ${{ steps.plan.outputs.revision }}
+      existing: ${{ steps.plan.outputs.existing }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          ref: ${{ github.sha }}
           fetch-depth: 0
           persist-credentials: false
-      - id: validate
-        name: Require a stable package version on main
-        env:
-          RELEASE_TAG: ${{ inputs.resume_tag || github.ref_name }}
-        run: |
-          version=$(jq -er .version package.json)
-          [[ "$version" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]
-          test "$RELEASE_TAG" = "v$version"
-          test "$(jq -er '.packages[""].version' package-lock.json)" = "$version"
-          test "$(git rev-parse HEAD)" = "$(git rev-parse origin/main)"
-          revision=$(git rev-parse "refs/tags/$RELEASE_TAG^{commit}")
-          git merge-base --is-ancestor "$revision" HEAD
-          # A resume may pick up workflow repairs but never a changed application.
-          git diff --exit-code "$revision" HEAD -- . ':!.github/workflows' ':!docs'
-          echo "number=$version" >> "$GITHUB_OUTPUT"
-          echo "revision=$revision" >> "$GITHUB_OUTPUT"
+      - name: Require current main before running any release code
+        run: test "$(git rev-parse HEAD)" = "$(git rev-parse refs/remotes/origin/main)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
+      - name: Rehearse repaired release logic on main
+        if: github.event_name == 'workflow_dispatch'
+        run: node --test tests/release.test.ts
+      - id: plan
+        name: Validate source and resolve previously published images
+        run: node scripts/release/actions.ts prepare
 
   test:
-    needs: version
+    needs: prepare
     uses: ./.github/workflows/check.yml
+    with:
+      revision: ${{ needs.prepare.outputs.revision }}
+      existing: ${{ needs.prepare.outputs.existing }}
 
   publish:
-    needs: [version, test]
+    needs: [prepare, test]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      contents: read
       packages: write
-    env:
-      VERSION: ${{ needs.version.outputs.number }}
-      REVISION: ${{ needs.version.outputs.revision }}
     steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Stop if main advanced during testing
+        run: test "$(git rev-parse HEAD)" = "$(git rev-parse refs/remotes/origin/main)"
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
+        with:
+          node-version-file: .node-version
+          package-manager-cache: false
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
-        if: github.event_name == 'push'
         with:
           pattern: image-*
+          path: images
           merge-multiple: true
       - name: Authenticate to GHCR
         env:
           TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: echo "$TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
-      - name: Publish tested images and verify the multi-platform index
-        shell: bash
-        run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          ref="$image:$VERSION"
-          if docker buildx imagetools inspect "$ref" >/dev/null 2>&1; then
-            echo "Refusing to overwrite an existing version: $ref" >&2
-            exit 1
-          fi
-          for arch in amd64 arm64; do
-            if [[ "$GITHUB_EVENT_NAME" == push ]]; then
-              docker load -i "$arch.tar"
-              docker tag "bookshelf:$arch" "$ref-$arch"
-              docker push --platform "linux/$arch" "$ref-$arch"
-            fi
-            docker pull --platform "linux/$arch" "$ref-$arch"
-            test "$(docker image inspect -f '{{.Os}}/{{.Architecture}}' "$ref-$arch")" = "linux/$arch"
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$ref-$arch")" = "$REVISION"
-            test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.version"}}' "$ref-$arch")" = "$VERSION"
-          done
-          # Keep OCI labels on the images. Docker manifest lists cannot carry index annotations.
-          docker buildx imagetools create -t "$ref" --metadata-file result.json "$ref-amd64" "$ref-arm64"
-          digest=$(jq -er '."containerimage.descriptor".digest' result.json)
-          docker buildx imagetools inspect --raw "$ref" > index.json
-          jq -e '[.manifests[].platform | .os + "/" + .architecture] | sort == ["linux/amd64","linux/arm64"]' index.json
-          docker pull "$image@$digest"
-          test "$(docker image inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$image@$digest")" = "$REVISION"
-          docker buildx imagetools create -t "$image:latest" "$image@$digest"
-          printf '## Bookshelf %s\n\n`%s`\n\n`%s@%s`\n' "$VERSION" "$ref" "$image" "$digest" >> "$GITHUB_STEP_SUMMARY"
+      - name: Resume or publish verified digests
+        env:
+          TESTED_REVISION: ${{ needs.prepare.outputs.revision }}
+        run: node scripts/release/actions.ts publish
       - if: always()
         run: docker logout ghcr.io
