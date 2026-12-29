@@ -40,8 +40,9 @@ test('title-only offline add, edit, reload, failed save and guarded removal', as
   const query = page.getByRole('searchbox', { name: 'Search Open Library' })
   await expect(query).toBeFocused()
   await query.fill('Night Letters')
+  await query.press('Enter')
   await expect(page.getByRole('alert')).toContainText('unavailable')
-  await button(page, 'Add manually').first().click()
+  await button(page, 'Add manually').click()
   await expect(modal(page).getByLabel('Title')).toHaveValue('Night Letters')
   await button(modal(page), 'Add book').click()
   await expect(page.locator('dialog')).toHaveCount(0)
@@ -182,9 +183,11 @@ test('bookshop search, multiple adds, edition change, duplicate, stale and inval
   const query = page.getByRole('searchbox', { name: 'Search Open Library' })
   const loading = page.waitForRequest('**/api/search?*')
   await query.fill('plaç')
+  await query.press('Enter')
   await loading
   await query.pressSequentially('a')
   await query.fill('Mercè Rodoreda')
+  await button(modal(page), 'Search').click()
   const add = button(page, 'Add La plaça del Diamant to Want to read')
   await expect(add).toBeVisible()
   stale()
@@ -195,15 +198,22 @@ test('bookshop search, multiple adds, edition change, duplicate, stale and inval
   if (isMobile) await add.tap()
   else await add.press('Enter')
   await expect(page.locator('.toast')).toContainText('Want to read')
-  await expect(query).toHaveValue('Mercè Rodoreda')
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await button(page, 'Add book').click()
+  await query.fill('Mercè Rodoreda')
+  await query.press('Enter')
   await status(page, button(page, 'Choose status for Fantastic Mr. Fox'), 'dnf')
   await expect(page.locator('.toast')).toContainText('Did not finish')
   await button(page, 'Undo').click()
   await expect(page.locator('.toast')).toContainText('undone')
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await button(page, 'Add book').click()
   await query.fill('978-0-14-032872-1')
   await button(page, 'Add Fantastic Mr. Fox to Want to read').dblclick()
   await expect.poll(async () => (await contents(page)).length).toBe(2)
-  if ((await page.locator('dialog').count()) > 1) await page.goBack()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await button(page, 'Add book').click()
+  await query.fill('978-0-14-032872-1')
   await expect(page.locator('.result .saved')).toContainText('In library')
   for (const [text, expected] of [
     ['9780140328720', 'Check the ISBN'],
@@ -212,6 +222,7 @@ test('bookshop search, multiple adds, edition change, duplicate, stale and inval
     ['zzz', 'No online results'],
   ]) {
     await query.fill(text)
+    if (!text.startsWith('978')) await query.press('Enter')
     await expect(modal(page)).toContainText(expected)
   }
   await close(page)
@@ -224,7 +235,7 @@ test('bookshop search, multiple adds, edition change, duplicate, stale and inval
   await expect(modal(page).locator('.rating strong')).toHaveText('3 / 5')
   await close(page)
 })
-test('local search stays private, scroll and filters survive details, rating sort keeps zero above unrated', async ({
+test('local search stays private, scroll and filters survive details in the recent grid', async ({
   page,
   isMobile,
 }) => {
@@ -250,16 +261,11 @@ test('local search stays private, scroll and filters survive details, rating sor
   await search.fill('unmatched')
   await expect(page.getByText('No matching books')).toBeVisible()
   await search.fill('')
-  await page.locator('.sort').click()
-  await button(page, 'Rating').click()
   const cards = page.locator('.books li')
-  await expect(cards.nth(0).locator('.score')).toHaveText('5')
-  const zero = await cards.evaluateAll((els) =>
-    els.findIndex((el) => el.querySelector('.score')?.textContent === '0'),
-  )
-  expect(zero).toBeGreaterThan(0)
-  await expect(cards.nth(zero + 1).locator('.score')).toHaveCount(0)
-  await button(page, 'List view').click()
+  await expect(cards.first()).toContainText('Extremelylongtitle')
+  await expect(button(page, '0 stars')).toBeVisible()
+  await expect(button(page, 'List view')).toHaveCount(0)
+  await expect(page.getByRole('button', { name: /^Sort by/ })).toHaveCount(0)
   if (isMobile) await page.locator('.mobile-filter').tap()
   await page.getByRole('button', { name: /^Finished 7/ }).click()
   await expect(cards).toHaveCount(7)
@@ -425,7 +431,7 @@ test('keyboard ISBN correction, long titles, missing cover fallback and metadata
   await button(page, 'Add manually').click()
   const title = 'Stars '.repeat(165).trim()
   await modal(page).getByLabel('Title').fill(title)
-  await page.getByText('Edition & cover').click()
+  await page.getByText('Edition details').click()
   const isbn = modal(page).getByLabel('ISBN')
   await isbn.fill('9780140328720')
   await button(modal(page), 'Add book').click()
@@ -442,7 +448,7 @@ test('keyboard ISBN correction, long titles, missing cover fallback and metadata
   await expect(modal(page).locator('h3')).toHaveText(title)
   await page.route('**/api/search?*', (r) => r.fulfill({ json: [{ ...fox, coverId: 2000000004 }] }))
   await button(page, 'Find edition').click()
-  await button(page, 'Use cover only').click()
+  await button(page, 'Use edition').click()
   await expect(modal(page).locator('.cover img')).toBeVisible()
   await close(page)
   await page.route('**/api/covers/*', (r) => r.fulfill({ status: 404 }))
@@ -459,23 +465,34 @@ test('a fuzzy match asks before saving a distinct edition, concurrent identical 
     await start(p)
     await button(p, 'Add book').click()
     await p.getByRole('searchbox', { name: 'Search Open Library' }).fill('fox')
+    await button(modal(p), 'Search').click()
     await expect(button(p, 'Add Fantastic Mr. Fox to Want to read')).toBeVisible()
   }
   await Promise.all([prepare(page), prepare(second)])
   await Promise.all(
     [page, second].map((p) => button(p, 'Add Fantastic Mr. Fox to Want to read').click()),
   )
-  await Promise.all([page, second].map((p) => expect(p.locator('.result .saved')).toBeVisible()))
+  await Promise.all(
+    [page, second].map((p) => expect(p.locator('.toast')).toContainText(/added|already/)),
+  )
+  for (const p of [page, second]) {
+    if (await p.locator('.toast.error').count()) {
+      await expect(p.locator('.result .saved')).toBeVisible()
+      await close(p)
+    } else await expect(p.locator('dialog')).toHaveCount(0)
+  }
   await second.close()
   expect(await contents(page)).toHaveLength(1)
   await page.route('**/api/search?*', (r) =>
     r.fulfill({ json: [{ ...fox, editionId: 'OL5M', isbn: '' }] }),
   )
+  await button(page, 'Add book').click()
   await page.getByRole('searchbox', { name: 'Search Open Library' }).fill('Fox Dahl')
+  await button(modal(page), 'Search').click()
   await button(page, 'Add Fantastic Mr. Fox to Want to read').click()
   expect(await contents(page)).toHaveLength(1)
   await button(page, 'Save separately to Want to read').click()
-  await expect(page.locator('.result .saved')).toBeVisible()
+  await expect(page.locator('dialog')).toHaveCount(0)
   expect(await contents(page)).toHaveLength(2)
 })
 
@@ -485,6 +502,7 @@ test('large library renders in batches and instantly finds a title outside the r
   const books = Array.from({ length: 2500 }, (_, i) => ({
     ...seed.books[0],
     id: crypto.randomUUID(),
+    createdAt: new Date(Date.UTC(2025, 0, 1) - i * 1000).toISOString(),
     title: 'Collection ' + i,
     coverId: null,
   }))
@@ -492,9 +510,6 @@ test('large library renders in batches and instantly finds a title outside the r
   expect((await bulk.json()).imported).toBe(2500)
   await start(page)
   await expect(page.locator('.book')).toHaveCount(60)
-  await page.locator('.sort').click()
-  await button(page, 'Title').click()
-  await expect(page.locator('.description strong').first()).toHaveText('Collection 0')
   await page.evaluate(() => window.scrollTo(0, document.body.scrollHeight))
   await expect(page.locator('.book')).toHaveCount(120)
   await page.getByRole('searchbox', { name: 'Search library' }).fill('Collection 2499')
@@ -527,4 +542,159 @@ test('accessible controls on empty, library, detail, edit and add screens', asyn
   await close(page)
   await button(page, 'Add book').click()
   await check()
+})
+
+test('retry after a lost reply opens the current book without offering destructive Undo', async ({
+  page,
+}) => {
+  await start(page)
+  await button(page, 'Add book').click()
+  await button(modal(page), 'Add manually').click()
+  await modal(page).getByLabel('Title').fill('Lost signal')
+  await page.route(
+    '**/api/books',
+    async (route) => {
+      const response = await route.fetch()
+      expect(response.status()).toBe(201)
+      await route.abort()
+    },
+    { times: 1 },
+  )
+  await button(modal(page), 'Add book').click()
+  await expect(page.getByRole('alert')).toContainText('Could not reach')
+  const [book] = await contents(page)
+  const revised = await page.request.patch('/api/books/' + book.id, {
+    data: { title: 'Revised', status: 'finished', rating: 9 },
+    headers: { 'X-Book-Updated-At': book.updatedAt },
+  })
+  expect(revised.ok()).toBe(true)
+  await button(modal(page), 'Add book').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(button(page, 'Undo')).toHaveCount(0)
+  await expect(page.locator('.toast')).toContainText('Finished')
+  await button(page, 'Open').click()
+  await expect(modal(page)).toContainText('Revised')
+  expect(await contents(page)).toEqual([await revised.json()])
+})
+
+test('text search waits for submission even if typing pauses between letters', async ({ page }) => {
+  const queries: string[] = []
+  page.on('request', (request) => {
+    const url = new URL(request.url())
+    if (url.pathname === '/api/search') queries.push(url.searchParams.get('q')!)
+  })
+  await page.request.post('/api/books', { data: { title: 'Lighthouse' } })
+  await start(page)
+  const local = page.getByRole('searchbox', { name: 'Search library' })
+  await local.fill('Lighthouse')
+  await button(page, 'Add book').click()
+  const query = page.getByRole('searchbox', { name: 'Search Open Library' })
+  await page.clock.install()
+  for (const fragment of ['Su', 'Sun', 'Sunl', 'Sunli', 'Sunlig', 'Sunligh', 'Sunlight']) {
+    await query.fill(fragment)
+    await page.clock.fastForward(465)
+  }
+  await query.press('Enter')
+  await expect(page.locator('.result')).toBeVisible()
+  expect(queries).toEqual(['Sunlight'])
+  await expect(modal(page)).toContainText('No specific edition')
+  await button(modal(page), 'Add Sunlight to Want to read').click()
+  await expect(page.locator('dialog')).toHaveCount(0)
+  await expect(local).toHaveValue('Lighthouse')
+  await expect(page.locator('.toast')).toContainText('Hidden by filter')
+  await expect(page.locator('.book')).toHaveCount(1)
+  await button(page, 'Undo').click()
+  await expect(page.locator('.toast')).toContainText('undone')
+  expect((await contents(page)).map((b) => b.title)).toEqual(['Lighthouse'])
+})
+
+test('a stale editor keeps the draft until reload and then saves the new revision in place', async ({
+  page,
+}) => {
+  const book = await (await page.request.post('/api/books', { data: { title: 'Original' } })).json()
+  await start(page)
+  await page.locator('.book').click()
+  await button(page, 'Edit details').click()
+  const author = modal(page).getByLabel('Author')
+  await author.fill('Draft')
+  await page.request.patch('/api/books/' + book.id, { data: { author: 'Other author', rating: 3 } })
+  await button(page, 'Save changes').click()
+  await expect(page.getByRole('alert')).toContainText('changed elsewhere. Reloading discards your draft')
+  await expect(button(modal(page), 'Open')).toHaveCount(0)
+  await expect(author).toHaveValue('Draft')
+  await button(page, 'Reload book').click()
+  await expect(page.locator('dialog')).toHaveCount(2)
+  await expect(author).toHaveValue('Other author')
+  await author.fill('Final author')
+  await button(page, 'Save changes').click()
+  await expect(page.locator('dialog')).toHaveCount(1)
+  expect((await contents(page))[0]).toMatchObject({ author: 'Final author', rating: 3 })
+})
+
+test('a work without an edition cannot overwrite saved metadata', async ({ page }) => {
+  const saved = await (
+    await page.request.post('/api/books', {
+      data: { title: 'Saved', isbn: fox.isbn, publisher: 'My publisher', year: '2000', rating: 7 },
+    })
+  ).json()
+  await page.route('**/api/search?*', (r) =>
+    r.fulfill({ json: [{ ...catalan, editionId: '', editionCount: 1 }] }),
+  )
+  await page.route('**/api/editions/OL31W', (r) => r.fulfill({ json: [translation] }))
+  await start(page)
+  await page.locator('.book').click()
+  await button(page, 'Find edition').click()
+  await expect(page.locator('.result')).toBeVisible()
+  await expect(button(modal(page), 'Use edition')).toHaveCount(0)
+  await button(modal(page), 'Choose edition').click()
+  await expect(button(modal(page), 'Use edition')).toBeVisible()
+  expect(await contents(page)).toEqual([saved])
+  await button(modal(page), 'Use edition').click()
+  await expect(page.locator('dialog')).toHaveCount(1)
+  expect((await contents(page))[0]).toMatchObject({
+    id: saved.id,
+    editionId: translation.editionId,
+    rating: 7,
+  })
+  // Escape a wrong work or a short list by looking up an ISBN on the same book.
+  await page.route('**/api/search?*', (r) => r.fulfill({ json: [fox] }))
+  await button(page, 'Change edition').click()
+  await modal(page).getByRole('searchbox').fill(fox.isbn)
+  await button(modal(page), 'Use edition').click()
+  await expect(page.locator('dialog')).toHaveCount(1)
+  expect(await contents(page)).toEqual([
+    expect.objectContaining({ id: saved.id, editionId: fox.editionId, isbn: fox.isbn, rating: 7 }),
+  ])
+})
+
+test('equivalent ISBN edits preserve the link and a different ISBN unlinks the old work', async ({
+  page,
+}) => {
+  await page.request.post('/api/books', {
+    data: {
+      title: fox.title,
+      editionId: fox.editionId,
+      workId: 'OL31W',
+      isbn: fox.isbn,
+      coverId: 2000000001,
+      rating: 0,
+    },
+  })
+  await start(page)
+  await page.locator('.book').click()
+  for (const isbn of ['0140328726', '9780306406157']) {
+    await button(page, 'Edit details').click()
+    await modal(page).getByLabel('ISBN').fill(isbn)
+    await button(modal(page), 'Save changes').click()
+    await expect(page.locator('dialog')).toHaveCount(1)
+    const same = isbn.length === 10
+    expect((await contents(page))[0]).toMatchObject({
+      isbn,
+      editionId: same ? fox.editionId : '',
+      workId: same ? 'OL31W' : '',
+      rating: 0,
+      coverId: 2000000001,
+    })
+  }
+  await expect(button(page, 'Find edition')).toBeVisible()
 })

@@ -268,10 +268,12 @@ export function Toast({
   notice,
   dismiss,
   inside = false,
+  outsideFilter,
 }: {
   notice: Notice
   dismiss: () => void
   inside?: boolean
+  outsideFilter?: boolean
 }) {
   const [paused, setPaused] = useState(false)
   useEffect(() => {
@@ -287,7 +289,9 @@ export function Toast({
       onFocus={() => setPaused(true)}
       onBlur={() => setPaused(false)}
     >
-      <span role={notice.error ? 'alert' : 'status'}>{notice.text}</span>
+      <span role={notice.error ? 'alert' : 'status'}>
+        {outsideFilter ? 'Saved · Hidden by filter' : notice.text}
+      </span>
       {notice.onAction && (
         <button
           onClick={() => {

@@ -1,8 +1,8 @@
 import { useRef, useState, type PointerEvent } from 'react'
 import { BookCopy, Minus, Pencil, Plus, Star, Trash2 } from 'lucide-react'
 import { emptyMetadata, type Metadata, type Status, type Book } from '../shared/model.ts'
-import { isIsbn, normalizeIsbn } from '../shared/isbn.ts'
-import { maxCoverId, textLimits } from '../shared/metadata.ts'
+import { isbnKey, isIsbn, normalizeIsbn } from '../shared/isbn.ts'
+import { textLimits } from '../shared/metadata.ts'
 import { findMatches, metadata, type Library } from './library.ts'
 import { Cover, Spinner, StatusPicker } from './ui.tsx'
 
@@ -177,12 +177,10 @@ export function Detail({
           <Pencil />
           Edit details
         </button>
-        {
-          <button className="secondary" disabled={lib.busy} onClick={editions}>
-            <BookCopy />
-            {book.workId ? 'Change edition' : 'Find edition'}
-          </button>
-        }
+        <button className="secondary" disabled={lib.busy} onClick={editions}>
+          <BookCopy />
+          {book.workId ? 'Change edition' : 'Find edition'}
+        </button>
         <button
           className="icon danger"
           disabled={lib.busy}
@@ -231,7 +229,7 @@ export function ConfirmRemove({
   )
 }
 export function Editor({
-  book,
+  book: latest,
   query = '',
   lib,
   done,
@@ -243,6 +241,9 @@ export function Editor({
   done: () => void
   open: (b: Book) => void
 }) {
+  // The draft must keep the revision it was based on until the reader reloads it.
+  const [book, setBook] = useState(latest)
+  const stale = latest && latest.updatedAt !== book?.updatedAt
   const isbnQuery = isIsbn(query) || /^[\dX]{8,}$/.test(normalizeIsbn(query))
   const [fields, setFields] = useState<Metadata>(() =>
     book
@@ -255,7 +256,6 @@ export function Editor({
   )
   const [status, setStatus] = useState<Status>('want')
   const [warning, warn] = useState<Book>()
-  const [cover, setCover] = useState(fields.coverId?.toString() ?? '')
   const [error, setError] = useState('')
   function input(key: keyof typeof textLimits, label: string) {
     return (
@@ -276,23 +276,35 @@ export function Editor({
       </label>
     )
   }
+  function reload() {
+    if (!latest) return
+    setBook(latest)
+    setFields(metadata(latest))
+    warn(undefined)
+    setError('')
+    lib.notify(null)
+  }
   async function submit() {
+    if (stale) return
     if (!fields.title.trim()) return setError('Enter a title to save the book.')
     if (fields.isbn.trim() && !isIsbn(fields.isbn)) return setError('Check the ISBN or leave it blank.')
-    if (cover && (!/^\d+$/.test(cover) || Number(cover) < 1 || Number(cover) > maxCoverId))
-      return setError('Enter a valid Open Library cover ID or leave it blank.')
+    const details =
+      book && isbnKey(fields.isbn) !== isbnKey(book.isbn)
+        ? { ...fields, editionId: '', workId: '' }
+        : fields
     const { exact, similar } = findMatches(
       lib.books.filter((b) => b.id !== book?.id),
-      fields,
+      details,
     )
     if (exact || (similar && !book && !warning)) {
       warn(exact || similar)
       return
     }
-    const details = { ...fields, coverId: cover ? Number(cover) : null }
-    if (book && normalizeIsbn(details.isbn) !== book.isbn) details.editionId = ''
     const result = book ? await lib.update(book, details) : await lib.create(details, status)
-    if (result) done()
+    if (!result) return
+    // Keep our own save from looking like a conflict while the dialog closes.
+    if (book) setBook(result)
+    done()
   }
   const duplicate = warning && findMatches([warning], fields).exact
   return (
@@ -319,26 +331,13 @@ export function Editor({
           </div>
         )}
         <details open={!!book || isbnQuery || undefined}>
-          <summary>Edition &amp; cover</summary>
+          <summary>Edition details</summary>
           {input('isbn', 'ISBN')}
           <div className="pair">
             {input('year', 'Year')}
             {input('language', 'Language')}
           </div>
           {input('publisher', 'Publisher')}
-          <label>
-            Open Library cover ID
-            <input
-              inputMode="numeric"
-              value={cover}
-              maxLength={String(maxCoverId).length}
-              onChange={(e) => {
-                setCover(e.target.value)
-                setError('')
-              }}
-            />
-          </label>
-          <small>Leave blank to use a typeset cover.</small>
         </details>
       </div>
       <div className="footer">
@@ -351,9 +350,18 @@ export function Editor({
             </button>
           </p>
         )}
-        <button className="primary" type="submit" disabled={lib.busy || !!duplicate}>
-          {lib.busy ? <Spinner /> : book ? 'Save changes' : warning ? 'Add another copy' : 'Add book'}
-        </button>
+        {stale ? (
+          <>
+            <p role="alert">This book changed elsewhere. Reloading discards your draft.</p>
+            <button className="primary" type="button" disabled={lib.busy} onClick={reload}>
+              Reload book
+            </button>
+          </>
+        ) : (
+          <button className="primary" type="submit" disabled={lib.busy || !!duplicate}>
+            {lib.busy ? <Spinner /> : book ? 'Save changes' : warning ? 'Add another copy' : 'Add book'}
+          </button>
+        )}
       </div>
     </form>
   )

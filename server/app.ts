@@ -75,9 +75,16 @@ export function listen(
   port: number,
   host = '127.0.0.1',
 ) {
-  const server = app.listen(port, host, () =>
-    console.log('Bookshelf listening on http://' + host + ':' + port),
-  )
+  const server = app.listen(port, host, (error) => {
+    if (error) {
+      console.error('Cannot start Bookshelf on ' + host + ':' + port, error.message)
+      library.close()
+      process.exit(1)
+    }
+    const address = server.address()
+    const boundPort = address && typeof address !== 'string' ? address.port : port
+    console.log('Bookshelf listening on http://' + host + ':' + boundPort)
+  })
   function stop() {
     server.close(() => {
       library.close()
