@@ -10,10 +10,13 @@ Bookshelf is a private reading tracker for one person. Think of a bookshop, one 
 
 ## Work safely
 
-- Inspect Git state and preserve unrelated changes. Use Node 24 from `.node-version` with its npm. Run `npm ci`, `npm run browsers`, then `npm run check`. Use `npm test` for focused development and `npm run release:rehearse` for offline release checks. See [verification](docs/work.md) for targeted tests and Docker.
+- Read the [README](README.md), inspect Git state and preserve unrelated changes. Work directly unless asked to delegate. Start with one reader action, state assumptions that affect the outcome and make the smallest change that works.
+- Check both the normal action and a plausible failure. In the [lost reply test](tests/flows.spec.ts), a save succeeds but its reply is lost. Edit the book before retrying the save. Expect one book with the newer edit and no Undo button that could delete it.
+- Use Node 24 from `.node-version` with its npm. Run `npm ci`, `npm run browsers`, then `npm run check`. Use `npm test` for focused development and `npm run release:rehearse` for offline release checks. See [verification](docs/work.md) for targeted tests and Docker.
 - Use synthetic data, temporary directories and loopback. Keep personal data, secrets, backups and demo state out of Git and the image. Never touch live services or a real BookLogr instance. See [backup and hosting](docs/hosting.md) and [offline conversion](docs/booklogr.md).
 - Preserve one non-root Node process serving the built UI and same-origin API on a trusted network, with SQLite and covers together under `DATA_DIR`.
 - Before finishing, review the diff and untracked files. Report changed behavior, checks run, failures and gaps. Include regression evidence and desktop Chromium and phone WebKit evidence for UI changes.
+- If work pauses, name the checkout or branch, uncommitted changes, last verified result and next step.
 
 ## GitHub and releases
 
