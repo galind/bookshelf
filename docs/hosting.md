@@ -29,7 +29,7 @@ A fresh named volume inherits the image's writable `/data` directory. For a bind
 
 Use [the published image](https://github.com/galind/bookshelf/pkgs/container/bookshelf) on Linux AMD64 or ARM64. Copy [compose.example.yaml](../compose.example.yaml) and [.env.example](../.env.example) into a dedicated directory as `compose.yaml` and `.env`. The external Docker network `proxy` must already exist and include Caddy. The example publishes no host ports.
 
-Set `BOOKSHELF_HOST` to your private hostname without a scheme, port or path. The default `REGISTRY_OWNER=galind` and `BOOKSHELF_VERSION=1.0.0` select `ghcr.io/galind/bookshelf:1.0.0`. Keep `BOOKSHELF_VOLUME` stable between upgrades. Use a fresh name for each separate library. The optional email is sent to Open Library.
+Set `BOOKSHELF_HOST` to your private hostname without a scheme, port or path. Keep `REGISTRY_OWNER=galind` and pin `BOOKSHELF_VERSION` to a [published version](https://github.com/galind/bookshelf/releases) without the leading `v`. Use the examples from that release's tag. Keep `BOOKSHELF_VOLUME` stable between upgrades. Use a fresh name for each separate library. The optional email is sent to Open Library.
 
 ```sh
 docker compose config --quiet

@@ -6,7 +6,7 @@ Bookshelf is a self-hosted reading tracker for one person. Search Open Library o
 
 ## Run with Docker
 
-The [first release](https://github.com/galind/bookshelf/releases/tag/v1.0.0) supports Linux AMD64 and ARM64. Start with an empty library at [localhost:3000](http://127.0.0.1:3000). Docker keeps your books and covers in a named volume.
+The [published images](https://github.com/galind/bookshelf/releases) support Linux AMD64 and ARM64. Start with an empty library at [localhost:3000](http://127.0.0.1:3000). Docker keeps your books and covers in a named volume.
 
 ```sh
 docker run -d --name bookshelf --restart unless-stopped \
@@ -18,7 +18,7 @@ For private HTTPS access, follow the [Compose and Caddy guide](docs/hosting.md#p
 
 ## Try it with Node
 
-Use Node.js 24.14 or newer in the 24.x line and npm. On a fresh checkout run `npm ci` once.
+Use Node.js 24.14 or newer in the 24.x line with its bundled npm. [CI's Node version](.node-version) is a good starting point. On a fresh checkout run `npm ci` once.
 
 | Command                      | What opens                                                                                                                  |
 | ---------------------------- | --------------------------------------------------------------------------------------------------------------------------- |
@@ -50,6 +50,6 @@ Version 1 preserves UUIDs, metadata, edition and cover IDs, statuses, UTC creati
 
 - `npm run browsers` installs the Playwright browsers inside this checkout. Then `npm run check` runs formatting, lint, type checks, Node tests, the production build and Chromium and WebKit tests with isolated databases and catalog fixtures.
 - `npm run live` optionally checks a few public queries, edition choices and a cover against Open Library. `npm run screenshots` refreshes the preview images from fixtures.
-- `npm run test:container` builds and replaces a disposable container on a running local Docker engine. CI runs the same checks. [Verification notes](docs/work.md) · [Release process](docs/releases.md)
+- `npm run test:container` builds and replaces a disposable container on a running local Docker engine. `npm run release:rehearse` checks release logic offline. [Contributor guide](AGENTS.md) · [Verification](docs/work.md) · [Release process](docs/releases.md)
 
 The local default is loopback. Configure `PORT`, `DATA_DIR`, production `HOST`, `DEMO_PORT` or optional `OPEN_LIBRARY_EMAIL` through the process environment. Set `APP_ORIGIN` to the external origin when using a reverse proxy. The [example environment](.env.example) is for Compose. **Use a trusted private network. Anyone who can reach the app can read and change the library.**

@@ -1,5 +1,6 @@
 import { setTimeout as delay } from 'node:timers/promises'
 import { isbnKey, isIsbn, normalizeIsbn } from '../shared/isbn.ts'
+import { editionPattern, isProviderCoverId, textLimits, workPattern } from '../shared/metadata.ts'
 import type { SearchResult } from '../shared/model.ts'
 import { LookupError, MemoryCache, readLimited, retryAt, userAgent } from './provider-http.ts'
 
@@ -49,18 +50,9 @@ function strings(value: unknown): string[] {
     .filter(Boolean)
 }
 
-const workPattern = /^OL[1-9]\d{0,15}W$/
-const editionPattern = /^OL[1-9]\d{0,15}M$/
-
 function id(value: unknown, pattern: RegExp): string {
   const token = clean(value).replace(/^\/(?:works|books)\//, '')
   return pattern.test(token) ? token : ''
-}
-
-function cover(value: unknown): number | null {
-  return typeof value === 'number' && Number.isInteger(value) && value > 0 && value < 2_000_000_000
-    ? value
-    : null
 }
 
 const languageNames = new Intl.DisplayNames(['en'], { type: 'language', fallback: 'none' })
@@ -81,13 +73,15 @@ function normalizeEdition(row: Row, workId: string, isbn: string): SearchResult 
   if (isbn && !numbers.some((entry) => isbnKey(entry) === isbn)) return
 
   return {
-    title: clean(row.title),
+    title: clean(row.title, textLimits.title),
     author: '',
     year: publicationYear(Array.isArray(row.publish_date) ? row.publish_date[0] : row.publish_date),
     isbn: isbn || numbers.find((entry) => entry.length === 13) || numbers[0] || '',
     language: language(array(row.language ?? row.languages)[0]),
-    publisher: clean(strings(row.publisher ?? row.publishers).join(', '), 512),
-    coverId: cover(row.cover_i) ?? array(row.covers).map(cover).find(Boolean) ?? null,
+    publisher: clean(strings(row.publisher ?? row.publishers).join(', '), textLimits.publisher),
+    coverId: isProviderCoverId(row.cover_i)
+      ? row.cover_i
+      : (array(row.covers).find(isProviderCoverId) ?? null),
     editionId: id(row.key, editionPattern),
     workId,
     editionCount: 1,
@@ -131,28 +125,24 @@ function searchResults(payload: Row, query: string, isbn: string): SearchResult[
   const ranked: { score: number; result: SearchResult }[] = []
   for (const work of payload.docs.filter(isRow)) {
     const workId = id(work.key, workPattern)
+    const workTitle = clean(work.title, textLimits.title)
+    const matchesWork = fold(workTitle).includes(needle)
     const editions = isRow(work.editions) ? array(work.editions.docs).filter(isRow) : []
     let selected = editions.map((row) => normalizeEdition(row, workId, isbn)).find(Boolean)
     // An English-language boost can pick a translation whose title doesn't
     // match the requested original. Show the work and leave the edition open.
-    if (
-      !isbn &&
-      selected &&
-      fold(clean(work.title)).includes(needle) &&
-      !fold(selected.title).includes(needle)
-    )
-      selected = undefined
+    if (!isbn && selected && matchesWork && !fold(selected.title).includes(needle)) selected = undefined
     if (isbn && !selected) continue
-    const author = clean(strings(work.author_name).join(', '))
+    const author = clean(strings(work.author_name).join(', '), textLimits.author)
     const result = {
-      title: clean(work.title),
+      title: workTitle,
       year: publicationYear(work.first_publish_year),
       language: '',
       publisher: '',
       isbn: '',
       editionId: '',
       workId,
-      coverId: cover(work.cover_i),
+      coverId: isProviderCoverId(work.cover_i) ? work.cover_i : null,
       ...selected,
       author,
       editionCount:
@@ -160,7 +150,7 @@ function searchResults(payload: Row, query: string, isbn: string): SearchResult[
           ? Math.max(1, work.edition_count)
           : 1,
     }
-    result.title ||= clean(work.title)
+    result.title ||= workTitle
     const title = fold(result.title)
     const names = fold(author)
     const score =
@@ -168,7 +158,7 @@ function searchResults(payload: Row, query: string, isbn: string): SearchResult[
         ? 3
         : needle.split(' ').every((term) => (title + ' ' + names).includes(term))
           ? 2
-          : fold(clean(work.title)).includes(needle)
+          : matchesWork
             ? 1
             : 0
     ranked.push({ score, result })

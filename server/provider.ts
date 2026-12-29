@@ -1,7 +1,8 @@
 import { Router, type Response } from 'express'
 import { Catalog } from './provider-catalog.ts'
 import { LookupError } from './provider-http.ts'
-import { Covers, validCoverId } from './covers.ts'
+import { Covers } from './covers.ts'
+import { isProviderCoverId } from '../shared/metadata.ts'
 
 const covers = new Covers()
 
@@ -33,7 +34,7 @@ export function providerRouter(
   router.get('/editions/:workId', (req, res) => lookup(res, catalog.editions(req.params.workId)))
   router.get('/covers/:coverId', async (req, res) => {
     const id = Number(req.params.coverId)
-    if (!validCoverId(id) || String(id) !== req.params.coverId) {
+    if (!isProviderCoverId(id) || String(id) !== req.params.coverId) {
       res.status(400).json({ error: 'Invalid cover ID.' })
       return
     }

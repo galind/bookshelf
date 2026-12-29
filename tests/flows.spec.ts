@@ -303,23 +303,50 @@ test('back and forward during a delayed manual add keep the current dialog and p
   await close(page)
   await expect(button(page, 'Open Long story Unknown author')).toBeVisible()
 })
+async function upload(page: Page, value: unknown) {
+  await page.getByLabel('Bookshelf export').setInputFiles({
+    name: 'books.json',
+    mimeType: 'application/json',
+    buffer: Buffer.from(JSON.stringify(value)),
+  })
+  await button(page, 'Import books').click()
+}
+test('closing settings mid-import keeps writes locked through the shelf refresh', async ({ page }) => {
+  await page.request.post('/api/books', { data: { title: 'Existing book' } })
+  await start(page)
+  await button(page, 'Library settings').click()
+  const importing = Promise.withResolvers<void>()
+  const refreshing = Promise.withResolvers<void>()
+  await page.route('**/api/import', async (route) => {
+    await importing.promise
+    await route.continue()
+  })
+  await page.route('**/api/books', async (route) => {
+    await refreshing.promise
+    await route.continue()
+  })
+  const picker = button(page, 'Change status of Existing book, Want to read')
+  const request = page.waitForRequest('**/api/import')
+  await upload(page, seed)
+  await request
+  await close(page)
+  await expect(picker).toBeDisabled()
+  const refresh = page.waitForRequest('**/api/books')
+  importing.resolve()
+  await refresh
+  await expect(picker).toBeDisabled()
+  refreshing.resolve()
+  await expect(page.locator('.book')).toHaveCount(seed.books.length + 1)
+  await expect(picker).toBeEnabled()
+})
 test('JSON import, duplicates, malformed input, download and zero rating', async ({ page }) => {
   await start(page)
   await button(page, 'Library settings').click()
-  const file = page.locator('input[type=file]')
-  async function upload(value: unknown) {
-    await file.setInputFiles({
-      name: 'books.json',
-      mimeType: 'application/json',
-      buffer: Buffer.from(JSON.stringify(value)),
-    })
-    await button(page, 'Import books').click()
-  }
-  await upload(seed)
+  await upload(page, seed)
   await expect(page.getByRole('status')).toContainText('18 imported')
   await button(page, 'Import books').click()
   await expect(page.getByRole('status')).toContainText('18 duplicates')
-  await upload({ version: 1, books: [...seed.books, { rating: 1.75 }] })
+  await upload(page, { version: 1, books: [...seed.books, { rating: 1.75 }] })
   await expect(page.getByRole('alert')).toBeVisible()
   const download = page.waitForEvent('download')
   await page.getByText('Export JSON').click()

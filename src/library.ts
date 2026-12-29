@@ -1,5 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { emptyMetadata, labels, type Book, type Metadata, type Status } from '../shared/model.ts'
+import {
+  emptyMetadata,
+  labels,
+  type Book,
+  type ImportReport,
+  type Metadata,
+  type Status,
+} from '../shared/model.ts'
 import { isbnKey, normalizeIsbn } from '../shared/isbn.ts'
 
 export class ApiError extends Error {
@@ -116,8 +123,7 @@ export function useLibrary(open: (book: Book) => void) {
   const writing = useRef(false)
   const epoch = useRef(0)
   const failedRequest = useRef<{ body: string; token: string } | null>(null)
-  const reload = useCallback(async () => {
-    if (writing.current) return
+  const loadBooks = useCallback(async () => {
     const serial = ++epoch.current
     try {
       const data = await api<Book[]>('books')
@@ -131,6 +137,9 @@ export function useLibrary(open: (book: Book) => void) {
       if (serial === epoch.current) setLoading(false)
     }
   }, [])
+  const reload = useCallback(() => {
+    if (!writing.current) return loadBooks()
+  }, [loadBooks])
   useEffect(() => {
     void reload()
     function refresh() {
@@ -143,14 +152,37 @@ export function useLibrary(open: (book: Book) => void) {
   function upsert(book: Book) {
     setBooks((current) => [book, ...current.filter((b) => b.id !== book.id)])
   }
-  async function save<T>(fn: () => Promise<T>) {
+  async function write<T>(fn: () => Promise<T>) {
     if (writing.current) return
-    epoch.current++
+    const serial = ++epoch.current
     writing.current = true
     setBusy(true)
     notify(null)
     try {
       return await fn()
+    } finally {
+      writing.current = false
+      setBusy(false)
+      if (serial === epoch.current && (loading || loadError)) void reload()
+    }
+  }
+  function importBooks(file: File) {
+    return write(async () => {
+      if (file.size > 32 * 1024 * 1024) throw new Error('Choose a file smaller than 32 MB.')
+      const report = await api<ImportReport>('import', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: await file.text(),
+      })
+      // The report has counts only. Keep the write lock until the shelf catches
+      // up, even if Settings closes before the import finishes.
+      await loadBooks()
+      return report
+    })
+  }
+  async function save<T>(fn: () => Promise<T>) {
+    try {
+      return await write(fn)
     } catch (e) {
       const existing = e instanceof ApiError && e.existing
       if (existing) upsert(existing)
@@ -159,10 +191,6 @@ export function useLibrary(open: (book: Book) => void) {
         error: true,
         ...(existing ? { action: 'Open', onAction: () => open(existing) } : {}),
       })
-    } finally {
-      writing.current = false
-      setBusy(false)
-      if (loading || loadError) void reload()
     }
   }
   async function remove(book: Book, undo = false) {
@@ -219,6 +247,6 @@ export function useLibrary(open: (book: Book) => void) {
       return saved
     })
   }
-  return { books, loading, loadError, reload, notice, notify, busy, remove, create, update }
+  return { books, loading, loadError, reload, notice, notify, busy, remove, create, update, importBooks }
 }
 export type Library = ReturnType<typeof useLibrary>

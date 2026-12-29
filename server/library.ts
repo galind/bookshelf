@@ -3,6 +3,7 @@ import { Router, type ErrorRequestHandler } from 'express'
 import { z } from 'zod'
 import { emptyMetadata, statuses, type Backup, type Book, type ImportReport } from '../shared/model.ts'
 import { isbnKey, isIsbn, normalizeIsbn } from '../shared/isbn.ts'
+import { editionPattern, maxCoverId, textLimits, workPattern } from '../shared/metadata.ts'
 import { openDatabase, transaction } from './db.ts'
 
 const text = (limit: number) =>
@@ -11,18 +12,19 @@ const text = (limit: number) =>
     .trim()
     .max(limit)
     .refine((value) => value.isWellFormed() && !value.includes('\0'), 'Invalid text.')
+const idOrBlank = (pattern: RegExp) => z.string().refine((value) => !value || pattern.test(value))
 const editable = z.strictObject({
-  title: text(1024).min(1),
-  author: text(1024),
-  isbn: text(128)
+  title: text(textLimits.title).min(1),
+  author: text(textLimits.author),
+  isbn: text(textLimits.isbn)
     .refine((value) => !value || isIsbn(value), 'Check the ISBN or leave it blank.')
     .transform(normalizeIsbn),
-  year: text(64),
-  publisher: text(512),
-  language: text(128),
-  editionId: z.string().regex(/^(?:OL[1-9]\d{0,15}M)?$/),
-  workId: z.string().regex(/^(?:OL[1-9]\d{0,15}W)?$/),
-  coverId: z.int().positive().max(2147483647).nullable(),
+  year: text(textLimits.year),
+  publisher: text(textLimits.publisher),
+  language: text(textLimits.language),
+  editionId: idOrBlank(editionPattern),
+  workId: idOrBlank(workPattern),
+  coverId: z.int().positive().max(maxCoverId).nullable(),
   status: z.enum(statuses),
   rating: z.int().min(0).max(10).nullable(),
 })
@@ -58,7 +60,8 @@ function validate<T>(schema: z.ZodType<T>, input: unknown, index?: number): T {
   const prefix = index !== undefined ? 'Book ' + (index + 1) + '. ' : ''
   const field = path.at(-1)
   let message = 'Check the book details and try again.'
-  if (field === 'title') message = 'Enter a title of up to 1,024 characters.'
+  if (field === 'title')
+    message = `Enter a title of up to ${textLimits.title.toLocaleString('en-US')} characters.`
   else if (field === 'isbn') message = 'Check the ISBN or leave it blank.'
   else if (field === 'rating') message = 'Rating must be 0 to 10 half-stars or null.'
   else if (field === 'version' || field === 'books') message = 'Choose a version 1 Bookshelf export.'
