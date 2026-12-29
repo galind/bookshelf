@@ -1,6 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { once } from 'node:events'
+import { createServer } from 'node:net'
+import { spawnSync } from 'node:child_process'
 import { mkdirSync, mkdtempSync, rmSync } from 'node:fs'
 import { createApp } from '../server/app.ts'
 
@@ -63,3 +65,26 @@ for (const origin of [undefined, 'https://books.example.internal']) {
     },
   )
 }
+
+test('the production entry point fails visibly when the requested address is taken', async (t) => {
+  mkdirSync('.tmp', { recursive: true })
+  const dir = mkdtempSync('.tmp/bind-')
+  const occupied = createServer().listen(0, '127.0.0.1')
+  t.after(() => {
+    occupied.close()
+    rmSync(dir, { recursive: true, force: true })
+  })
+  await once(occupied, 'listening')
+  const addr = occupied.address()
+  assert(addr && typeof addr !== 'string')
+  const child = spawnSync(process.execPath, ['server/main.ts'], {
+    env: { HOST: '127.0.0.1', PORT: String(addr.port), DATA_DIR: dir },
+    encoding: 'utf8',
+    timeout: 5000,
+  })
+  assert.ifError(child.error)
+  assert.equal(child.status, 1)
+  assert.doesNotMatch(child.stdout, /listening/)
+  assert.match(child.stderr, /EADDRINUSE/)
+  assert.ok(child.stderr.includes('127.0.0.1:' + addr.port))
+})

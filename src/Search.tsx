@@ -1,69 +1,35 @@
-import { Scanner } from './Scanner.tsx'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { ScanBarcode, BookCopy, BookPlus, Check, ChevronDown, PenLine, Plus, Search } from 'lucide-react'
+import { ScanBarcode, BookCopy, BookPlus, Check, ChevronDown, PenLine, Plus } from 'lucide-react'
 import { isIsbn, normalizeIsbn } from '../shared/isbn.ts'
-import { labels, type Book, type SearchResult, type Status } from '../shared/model.ts'
+import { labels, type Book, type Metadata, type SearchResult, type Status } from '../shared/model.ts'
 import { api, findMatches, message, metadata, type Library } from './library.ts'
 import { Cover, Popup, SearchBox, Spinner, StatusChoices } from './ui.tsx'
+import { Scanner } from './Scanner.tsx'
 
-function useLookup(path: string, delay: number) {
-  const [response, setResponse] = useState<{ path: string; data?: SearchResult[]; error?: string }>()
-  const [retry, setRetry] = useState(0)
-  useEffect(() => {
-    if (!path) return
-    const controller = new AbortController()
-    const timer = setTimeout(async () => {
-      try {
-        const data = await api<SearchResult[]>(path, { signal: controller.signal })
-        if (!controller.signal.aborted) setResponse({ path, data })
-      } catch (e) {
-        if (!controller.signal.aborted) setResponse({ path, error: message(e) })
-      }
-    }, delay)
-    return () => {
-      clearTimeout(timer)
-      controller.abort()
-    }
-  }, [path, delay, retry])
-  return {
-    ...(response?.path === path ? response : {}),
-    retry: () => {
-      setResponse(undefined)
-      setRetry((n) => n + 1)
-    },
-  }
-}
 type ResultsProps = {
   lib: Library
   open: (b: Book) => void
   editions?: (result: SearchResult) => void
-  original?: Book | SearchResult
   target?: Book
-  done?: () => void
+  done: () => void
 }
-function Row({
-  result,
-  lib,
-  open,
-  editions,
-  original,
-  target,
-  done,
-}: { result: SearchResult } & ResultsProps) {
+
+function Row({ result, lib, open, editions, target, done }: { result: SearchResult } & ResultsProps) {
   const [confirm, setConfirm] = useState<Status>()
   const confirmation = useRef<HTMLButtonElement>(null)
   useEffect(() => {
     if (confirm) confirmation.current?.focus()
   }, [confirm])
   const { exact, similar } = findMatches(lib.books, result)
-  const edit = target ?? (original && 'id' in original ? original : null)
-  const current = !!edit?.editionId && edit.editionId === result.editionId
-  function save(status: Status) {
-    if (similar) {
-      setConfirm(status)
-      return
-    }
-    void lib.create(result, status)
+  const current = !!target?.editionId && target.editionId === result.editionId
+  const workOnly = !result.editionId && !result.isbn
+  const browse = result.workId && editions && (workOnly || result.editionCount > 1)
+  function choose(status: Status) {
+    if (similar) setConfirm(status)
+    else void add(status)
+  }
+  async function add(status: Status) {
+    if (await lib.create(result, status)) done()
   }
   return (
     <article className="result">
@@ -72,8 +38,9 @@ function Row({
         <h3>{result.title}</h3>
         <p>{result.author || 'Unknown author'}</p>
         <small>{[result.year, result.language, result.publisher].filter(Boolean).join(' · ')}</small>
-        {original && result.isbn && <small>ISBN {result.isbn}</small>}
-        {editions && result.workId && result.editionCount !== 1 && (
+        {result.isbn && <small>ISBN {result.isbn}</small>}
+        {workOnly && <small>No specific edition</small>}
+        {browse && !(target && workOnly) && (
           <button className="text-button" onClick={() => editions(result)}>
             <BookCopy size={15} />
             Other editions
@@ -85,28 +52,36 @@ function Row({
           <span>
             <Check size={16} /> Current edition
           </span>
-        ) : exact && exact.id !== edit?.id ? (
+        ) : exact && exact.id !== target?.id ? (
           <button className="secondary saved" onClick={() => open(exact)}>
             <Check size={16} />
             In library <b>Open</b>
           </button>
-        ) : edit ? (
-          <button
-            className="secondary"
-            disabled={lib.busy}
-            onClick={async () => {
-              if (await lib.update(edit, metadata(result))) done?.()
-            }}
-          >
-            Use edition
-          </button>
+        ) : target ? (
+          workOnly ? (
+            browse && (
+              <button className="secondary" onClick={() => editions(result)}>
+                Choose edition
+              </button>
+            )
+          ) : (
+            <button
+              className="secondary"
+              disabled={lib.busy}
+              onClick={async () => {
+                if (await lib.update(target, metadata(result))) done()
+              }}
+            >
+              Use edition
+            </button>
+          )
         ) : (
           <div className="split">
             <button
               className="primary"
               aria-label={'Add ' + result.title + ' to Want to read'}
               title="Add to Want to read"
-              onClick={() => save('want')}
+              onClick={() => choose('want')}
               disabled={lib.busy}
             >
               <Plus />
@@ -118,23 +93,12 @@ function Row({
               className="primary"
               disabled={lib.busy}
             >
-              <StatusChoices onChoose={save} />
+              <StatusChoices onChoose={choose} />
             </Popup>
           </div>
         )}
-        {edit && result.coverId && result.coverId !== edit.coverId && (
-          <button
-            className="text-button"
-            disabled={lib.busy}
-            onClick={async () => {
-              if (await lib.update(edit, { coverId: result.coverId })) done?.()
-            }}
-          >
-            Use cover only
-          </button>
-        )}
       </div>
-      {similar && !exact && !edit && (
+      {similar && !exact && !target && (
         <div className="similar">
           <span>
             Possible match ·{' '}
@@ -147,9 +111,7 @@ function Row({
               ref={confirmation}
               disabled={lib.busy}
               className="secondary"
-              onClick={async () => {
-                if (await lib.create(result, confirm)) setConfirm(undefined)
-              }}
+              onClick={() => void add(confirm)}
             >
               Save separately to {labels[confirm]}
             </button>
@@ -159,9 +121,25 @@ function Row({
     </article>
   )
 }
-function Results({ path, manual, ...props }: { path: string; manual?: () => void } & ResultsProps) {
-  const { data, error, retry } = useLookup(path, props.original ? 0 : 380)
-  const original = props.original
+
+// Each path gets its own Results instance. Discard its fetch when the reader moves on.
+function Results({ path, original, ...props }: { path: string; original?: Metadata } & ResultsProps) {
+  const [data, setData] = useState<SearchResult[]>()
+  const [error, setError] = useState('')
+  const [retry, setRetry] = useState(0)
+  useEffect(() => {
+    const controller = new AbortController()
+    const { signal } = controller
+    api<SearchResult[]>(path, { signal }).then(
+      ({ data }) => {
+        if (!signal.aborted) setData(data)
+      },
+      (e) => {
+        if (!signal.aborted) setError(message(e))
+      },
+    )
+    return () => controller.abort()
+  }, [path, retry])
   if (!data && !error)
     return (
       <div className="lookup-message" role="status">
@@ -175,18 +153,18 @@ function Results({ path, manual, ...props }: { path: string; manual?: () => void
         <p role={error ? 'alert' : 'status'}>
           {error ||
             (original
-              ? 'No other editions found.'
+              ? 'No other editions found. Try searching by ISBN.'
               : 'No online results. Try a different title, author or ISBN.')}
         </p>
         {error && (
-          <button className="secondary" onClick={retry}>
+          <button
+            className="secondary"
+            onClick={() => {
+              setError('')
+              setRetry((n) => n + 1)
+            }}
+          >
             Try again
-          </button>
-        )}
-        {manual && (
-          <button className="text-button" onClick={manual}>
-            <PenLine size={17} />
-            Add manually
           </button>
         )}
       </div>
@@ -200,13 +178,15 @@ function Results({ path, manual, ...props }: { path: string; manual?: () => void
       )}
       {data.map((item, i) => {
         const book = { ...item, author: item.author || original?.author || '' }
-        return <Row key={path + '-' + i + '-' + book.editionId} result={book} {...props} />
+        return <Row key={i} result={book} {...props} />
       })}
     </>
   )
 }
-export function SearchPanel({ manual, ...props }: ResultsProps & { manual?: (query: string) => void }) {
-  const [query, setQuery] = useState(props.target?.isbn || props.target?.title || '')
+export function SearchPanel({ manual, ...props }: ResultsProps & { manual: (query: string) => void }) {
+  const { target } = props
+  const [query, setQuery] = useState(target?.workId ? '' : target?.isbn || target?.title || '')
+  const [submitted, setSubmitted] = useState(!!query)
   const [scanning, scan] = useState(false)
   const finish = useCallback((isbn?: string) => {
     scan(false)
@@ -216,12 +196,12 @@ export function SearchPanel({ manual, ...props }: ResultsProps & { manual?: (que
         document.querySelector<HTMLInputElement>('dialog:last-of-type input[type=search]')?.focus(),
       )
   }, [])
-  const [instant, setInstant] = useState('')
-  const list = useRef<HTMLDivElement>(null)
   const q = query.trim()
-  const compact = normalizeIsbn(q)
-  const invalid = /^[\dX]{8,}$/.test(compact) && !isIsbn(compact)
-  const path = 'search?q=' + encodeURIComponent(q)
+  const isbn = isIsbn(q)
+  const invalid = /^[\dX]{8,}$/.test(normalizeIsbn(q)) && !isbn
+  const original = !q && target?.workId ? target : undefined
+  const path = original ? 'editions/' + original.workId : 'search?q=' + encodeURIComponent(q)
+  const list = useRef<HTMLDivElement>(null)
   return (
     <>
       <div className="lookup-head">
@@ -229,43 +209,38 @@ export function SearchPanel({ manual, ...props }: ResultsProps & { manual?: (que
           role="search"
           onSubmit={(e) => {
             e.preventDefault()
-            setInstant(q)
-            const button = list.current?.querySelector<HTMLButtonElement>('.result-action button')
-            if (button) button.focus()
-            else e.currentTarget.querySelector('input')?.blur()
+            scan(false)
+            setSubmitted(true)
+            e.currentTarget.querySelector('input')?.blur()
           }}
         >
           <SearchBox
             label="Search Open Library"
-            focus
+            focus={!original}
             value={query}
             onChange={(v) => {
               scan(false)
               setQuery(v)
-              setInstant('')
+              setSubmitted(false)
               list.current?.scrollTo(0, 0)
             }}
             placeholder="Title, author or ISBN"
           />
-          <button
-            type="button"
-            className="icon scan-button"
-            aria-label="Scan ISBN"
-            title="Scan ISBN"
-            aria-pressed={scanning}
-            onClick={() => scan(!scanning)}
-          >
-            <ScanBarcode size={23} />
+          <button className="primary" type="submit" disabled={!q || invalid || q.length > 256}>
+            Search
           </button>
         </form>
         <div className="lookup-meta">
-          <span>
-            Search{' '}
-            <a href="https://openlibrary.org/" target="_blank" rel="noreferrer">
-              Open Library
-            </a>
-          </span>
-          {manual && (
+          <button
+            type="button"
+            className="text-button"
+            aria-pressed={scanning}
+            onClick={() => scan(!scanning)}
+          >
+            <ScanBarcode size={19} />
+            Scan ISBN
+          </button>
+          {!target && (
             <button
               className="text-button"
               onClick={() => {
@@ -288,12 +263,12 @@ export function SearchPanel({ manual, ...props }: ResultsProps & { manual?: (que
           </div>
         ) : q.length > 256 ? (
           <div className="lookup-message">Search with up to 256 characters.</div>
-        ) : q.length >= 2 || instant ? (
-          <Results key={path} path={path} manual={manual ? () => manual(q) : undefined} {...props} />
+        ) : original || isbn || submitted ? (
+          <Results key={path} path={path} original={original} {...props} />
         ) : (
           <div className="lookup-message intro">
-            {q ? <Search size={30} /> : <BookPlus size={36} />}
-            <h3>{q ? 'Keep typing or press Enter' : 'Find your next book'}</h3>
+            <BookPlus size={36} />
+            <h3>Search Open Library</h3>
             <p>Search by title or author, or paste an ISBN to find a specific edition.</p>
           </div>
         )}
@@ -301,16 +276,13 @@ export function SearchPanel({ manual, ...props }: ResultsProps & { manual?: (que
     </>
   )
 }
-export function Editions(props: ResultsProps & { original: Book | SearchResult }) {
+export function Editions({ original, ...props }: ResultsProps & { original: SearchResult }) {
   return (
     <div className="scroll results">
       <p className="edition-intro">
-        {props.original.title} · Open Library.{' '}
-        {'id' in props.original
-          ? 'Choosing an edition replaces details and keeps your status and rating.'
-          : 'Search by ISBN if your edition is missing.'}
+        {original.title} · Open Library. Go back to search by ISBN if your edition is missing.
       </p>
-      <Results path={'editions/' + props.original.workId} {...props} />
+      <Results path={'editions/' + original.workId} original={original} {...props} />
     </div>
   )
 }

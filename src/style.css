@@ -205,7 +205,6 @@ a.secondary,
 .toolbar,
 .filterbar,
 .tabs,
-.views,
 .brand,
 .book-meta,
 .actions,
@@ -300,14 +299,6 @@ kbd {
   border: 1px solid var(--line);
   background: var(--paper);
 }
-.sort {
-  height: 44px;
-  gap: 9px;
-  font-size: 14px;
-}
-.sort svg:last-child {
-  color: var(--muted);
-}
 .filterbar {
   justify-content: space-between;
   border-bottom: 1px solid var(--line);
@@ -348,18 +339,6 @@ kbd {
 }
 .mobile-filter {
   display: none;
-}
-.views {
-  gap: 2px;
-}
-.views .icon {
-  width: 36px;
-  height: 34px;
-  border-radius: 4px;
-}
-.views button[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--highlight);
 }
 .books {
   padding: 0;
@@ -556,28 +535,6 @@ kbd {
 }
 .score svg {
   color: var(--brass);
-}
-.list li {
-  padding: 14px 0;
-  border-bottom: 1px solid var(--line);
-  align-items: center;
-  gap: 16px;
-}
-.list .book {
-  flex: 1;
-  align-items: center;
-}
-.list .cover {
-  width: 56px;
-}
-.list .book-meta {
-  width: 250px;
-}
-.list .description strong {
-  font-size: 23px;
-}
-.list .picker {
-  font-size: 14px;
 }
 .empty {
   text-align: center;
@@ -976,9 +933,6 @@ dl > div {
   gap: 10px;
   min-height: 53px;
 }
-.lookup-meta a:hover {
-  color: var(--ink);
-}
 .wide .sheet {
   height: min(740px, 88dvh);
 }
@@ -1108,8 +1062,7 @@ dl > div {
   }
   .tabs button:hover,
   .book:hover,
-  .picker:hover,
-  .sort:hover {
+  .picker:hover {
     color: var(--accent);
   }
   .book:hover .cover {
@@ -1169,10 +1122,6 @@ dl > div {
   .masthead .wrap {
     height: 72px;
   }
-  .views .icon {
-    height: 38px;
-    width: 40px;
-  }
 }
 @media (max-width: 660px) {
   .wrap {
@@ -1199,8 +1148,8 @@ dl > div {
     width: 44px;
   }
   .toolbar {
-    display: grid;
-    grid-template-columns: 1fr auto;
+    flex-direction: column;
+    align-items: stretch;
     margin: 23px 0 8px;
     gap: 13px;
   }
@@ -1208,16 +1157,7 @@ dl > div {
     font-size: 38px;
   }
   .toolbar .searchbox {
-    grid-row: 2;
-    grid-column: 1/-1;
     width: 100%;
-  }
-  .sort {
-    font-size: 13px;
-    gap: 6px;
-  }
-  .sort svg:first-child {
-    width: 17px;
   }
   .searchbox input {
     font-size: 16px;
@@ -1230,10 +1170,6 @@ dl > div {
   }
   .mobile-filter {
     min-height: 51px;
-  }
-  .views .icon {
-    height: 37px;
-    width: 38px;
   }
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1268,30 +1204,6 @@ dl > div {
   }
   .score svg {
     width: 13px;
-  }
-  .list li {
-    display: grid;
-    grid-template-columns: 1fr;
-    gap: 0;
-    position: relative;
-    min-height: 132px;
-  }
-  .list .cover {
-    position: absolute;
-    left: 0;
-    top: 15px;
-    width: 68px;
-  }
-  .list .book,
-  .list .book-meta {
-    margin-left: 84px;
-    width: auto;
-  }
-  .list .description strong {
-    font-size: 20px;
-  }
-  .list .book-meta {
-    margin-top: 0;
   }
   .empty {
     padding-top: 5vh;
@@ -1422,6 +1334,7 @@ dl > div {
   }
   .lookup-meta button {
     font-size: 13px;
+    min-height: 44px;
   }
   .similar {
     grid-column: 1/-1;
@@ -1447,7 +1360,6 @@ dl > div {
   .masthead .primary {
     padding-inline: 10px;
   }
-  .sort span,
   .grid .picker svg:first-child {
     display: none;
   }
@@ -1458,9 +1370,6 @@ dl > div {
   .split .primary {
     padding-inline: 9px;
     font-size: 13px;
-  }
-  .sort {
-    width: 44px;
   }
   dialog,
   dialog.wide {
@@ -1496,10 +1405,6 @@ dl > div {
   padding: 13px 0 0;
   font-size: 13px;
   color: var(--muted);
-}
-.save-hint strong {
-  font-weight: 600;
-  color: var(--ink);
 }
 @media (max-width: 830px) {
   .masthead .floating {
@@ -1543,6 +1448,9 @@ dl > div {
     padding-block: 6px;
   }
 }
+.lookup-head .primary {
+  height: 50px;
+}
 .lookup-head form {
   display: flex;
   align-items: center;
@@ -1551,17 +1459,6 @@ dl > div {
 .lookup-head .searchbox {
   flex: 1;
   min-width: 0;
-}
-.scan-button {
-  border: 1px solid var(--edge);
-  border-radius: 6px;
-  width: 50px;
-  height: 50px;
-  color: var(--ink);
-}
-.scan-button[aria-pressed='true'] {
-  color: var(--accent);
-  background: var(--highlight);
 }
 .scanner {
   display: grid;
@@ -1576,15 +1473,6 @@ dl > div {
   background: var(--paper);
   object-fit: cover;
   border-radius: 6px;
-}
-.result-action {
-  flex-direction: column;
-  align-items: flex-start;
-}
-@media (min-width: 661px) {
-  .result-action {
-    align-items: flex-end;
-  }
 }
 .sr-only {
   position: absolute;

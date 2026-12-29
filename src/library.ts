@@ -12,7 +12,10 @@ import { isbnKey, normalizeIsbn } from '../shared/isbn.ts'
 export class ApiError extends Error {
   existing?: Book
 }
-export async function api<T>(url: string, options: RequestInit = {}): Promise<T> {
+export async function api<T>(
+  url: string,
+  options: RequestInit = {},
+): Promise<{ data: T; status: number }> {
   let response
   try {
     response = await fetch('/api/' + url, {
@@ -22,16 +25,18 @@ export async function api<T>(url: string, options: RequestInit = {}): Promise<T>
   } catch {
     throw new ApiError('Could not reach Bookshelf. Check the connection and try again.')
   }
-  if (response.status === 204) return undefined as T
-  const data = await response.json().catch(() => {
-    throw new ApiError('Bookshelf did not respond as expected. Try again.')
-  })
+  const data =
+    response.status === 204
+      ? undefined
+      : await response.json().catch(() => {
+          throw new ApiError('Bookshelf did not respond as expected. Try again.')
+        })
   if (!response.ok) {
     const error = new ApiError(data.error || 'Something went wrong. Please try again.')
     error.existing = data.existing
     throw error
   }
-  return data
+  return { data, status: response.status }
 }
 export function message(e: unknown) {
   return e instanceof Error ? e.message : 'Something went wrong. Please try again.'
@@ -69,10 +74,7 @@ export function findMatches(books: Book[], book: Metadata) {
 }
 
 export type Filter = Status | 'all'
-export const sortLabels = { recent: 'Recently added', title: 'Title', rating: 'Rating' }
-export type Sort = keyof typeof sortLabels
-const collator = new Intl.Collator(undefined, { sensitivity: 'base', numeric: true })
-export function visibleBooks(books: Book[], filter: Filter, query: string, sort: Sort) {
+export function visibleBooks(books: Book[], filter: Filter, query: string) {
   const tokens = fold(query).split(' ').filter(Boolean)
   const isbn = normalizeIsbn(query)
   const normalized = isbnKey(isbn)
@@ -84,11 +86,7 @@ export function visibleBooks(books: Book[], filter: Filter, query: string, sort:
       const text = fold(b.title + ' ' + b.author)
       return tokens.length > 0 && tokens.every((t) => text.includes(t))
     })
-    .sort((a, b) => {
-      if (sort === 'recent') return Date.parse(b.createdAt) - Date.parse(a.createdAt)
-      if (sort === 'rating' && a.rating !== b.rating) return (b.rating ?? -1) - (a.rating ?? -1)
-      return collator.compare(a.title, b.title)
-    })
+    .sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt))
 }
 
 function shortTitle(book: Book) {
@@ -97,6 +95,8 @@ function shortTitle(book: Book) {
 }
 export interface Notice {
   text: string
+  addedId?: string
+  staleId?: string
   error?: boolean
   action?: string
   onAction?: () => void
@@ -126,7 +126,7 @@ export function useLibrary(open: (book: Book) => void) {
   const loadBooks = useCallback(async () => {
     const serial = ++epoch.current
     try {
-      const data = await api<Book[]>('books')
+      const { data } = await api<Book[]>('books')
       if (serial === epoch.current) {
         setBooks(data)
         setLoadError('')
@@ -169,7 +169,7 @@ export function useLibrary(open: (book: Book) => void) {
   function importBooks(file: File) {
     return write(async () => {
       if (file.size > 32 * 1024 * 1024) throw new Error('Choose a file smaller than 32 MB.')
-      const report = await api<ImportReport>('import', {
+      const { data: report } = await api<ImportReport>('import', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: await file.text(),
@@ -180,17 +180,21 @@ export function useLibrary(open: (book: Book) => void) {
       return report
     })
   }
-  async function save<T>(fn: () => Promise<T>) {
+  async function save<T>(fn: () => Promise<T>, current?: Book) {
     try {
       return await write(fn)
     } catch (e) {
       const existing = e instanceof ApiError && e.existing
       if (existing) upsert(existing)
-      notify({
-        text: message(e),
-        error: true,
-        ...(existing ? { action: 'Open', onAction: () => open(existing) } : {}),
-      })
+      if (existing && existing.id === current?.id) {
+        notify({ text: 'This book changed elsewhere.', error: true, staleId: existing.id })
+      } else {
+        notify({
+          text: message(e),
+          error: true,
+          ...(existing ? { action: 'Open', onAction: () => open(existing) } : {}),
+        })
+      }
     }
   }
   async function remove(book: Book, undo = false) {
@@ -202,24 +206,29 @@ export function useLibrary(open: (book: Book) => void) {
       setBooks((current) => current.filter((b) => b.id !== book.id))
       notify({ text: undo ? 'Add undone.' : shortTitle(book) + ' removed.' })
       return true
-    })
+    }, book)
   }
   async function create(details: Metadata, status: Status) {
     return save(async () => {
       const body = JSON.stringify({ ...metadata(details), status })
       const token = failedRequest.current?.body === body ? failedRequest.current.token : uuid()
       failedRequest.current = { body, token }
-      const book = await api<Book>('books', {
+      const { data: book, status: code } = await api<Book>('books', {
         method: 'POST',
         body,
         headers: { 'Content-Type': 'application/json', 'Idempotency-Key': token },
       })
       failedRequest.current = null
       upsert(book)
+      // A replay returns the latest revision, which may include someone else's edits.
+      const created = code === 201
       notify({
-        text: shortTitle(book) + ' added to ' + labels[status],
-        undo: () => void remove(book, true),
-        action: status === 'finished' ? 'Rate' : 'Open',
+        addedId: book.id,
+        text: created
+          ? shortTitle(book) + ' added to ' + labels[book.status]
+          : 'Already saved · ' + labels[book.status],
+        undo: created ? () => void remove(book, true) : undefined,
+        action: created && book.status === 'finished' ? 'Rate' : 'Open',
         onAction: () => open(book),
       })
       return book
@@ -227,7 +236,7 @@ export function useLibrary(open: (book: Book) => void) {
   }
   async function update(book: Book, changes: Change, undo = false) {
     return save(async () => {
-      const saved = await api<Book>('books/' + book.id, {
+      const { data: saved } = await api<Book>('books/' + book.id, {
         method: 'PATCH',
         body: JSON.stringify(changes),
         headers: { 'Content-Type': 'application/json', 'X-Book-Updated-At': book.updatedAt },
@@ -245,7 +254,7 @@ export function useLibrary(open: (book: Book) => void) {
         )
       } else if (changes.rating === undefined) notify({ text: 'Book details saved.' })
       return saved
-    })
+    }, book)
   }
   return { books, loading, loadError, reload, notice, notify, busy, remove, create, update, importBooks }
 }

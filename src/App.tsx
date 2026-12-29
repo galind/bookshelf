@@ -1,17 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowDownWideNarrow,
-  Check,
-  ChevronDown,
-  LayoutGrid,
-  List,
-  Plus,
-  SearchX,
-  Settings2,
-  Star,
-} from 'lucide-react'
+import { ChevronDown, Plus, SearchX, Settings2, Star } from 'lucide-react'
 import { labels, type Book, type SearchResult } from '../shared/model.ts'
-import { sortLabels, useLibrary, visibleBooks, type Filter, type Library, type Sort } from './library.ts'
+import { useLibrary, visibleBooks, type Filter, type Library } from './library.ts'
 import { Cover, Popup, SearchBox, Sheet, Spinner, StatusPicker, Toast, statusIcons } from './ui.tsx'
 import { ConfirmRemove, Detail, Editor } from './Book.tsx'
 import { Editions, SearchPanel } from './Search.tsx'
@@ -19,13 +9,14 @@ import { Settings } from './Settings.tsx'
 import empty from './empty.webp'
 
 type Panel =
-  | { kind: 'add' | 'settings' }
+  | { kind: 'settings' }
+  | { kind: 'search'; target?: Book }
   | { kind: 'manual'; query: string }
-  | { kind: 'detail' | 'edit' | 'delete' | 'match'; book: Book }
-  | { kind: 'editions'; original: Book | SearchResult; target?: Book }
+  | { kind: 'detail' | 'edit'; id: string }
+  | { kind: 'delete'; book: Book }
+  | { kind: 'editions'; original: SearchResult; target?: Book }
 const titles = {
-  match: 'Find edition',
-  add: 'Add book',
+  search: 'Add book',
   settings: 'Library settings',
   manual: 'Add manually',
   detail: 'Book details',
@@ -35,11 +26,19 @@ const titles = {
 }
 const filters = ['all', 'reading', 'want', 'finished', 'dnf'] as const
 const filterNames = { ...labels, all: 'All books' }
-function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add: () => void }) {
+function Shelf({
+  lib,
+  open,
+  add,
+  dismiss,
+}: {
+  lib: Library
+  open: (b: Book) => void
+  add: () => void
+  dismiss?: () => void
+}) {
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<Filter>('all')
-  const [sort, setSort] = useState<Sort>('recent')
-  const [list, setList] = useState(false)
   const [limit, setLimit] = useState(60)
   const more = useRef<HTMLButtonElement>(null)
   useEffect(() => {
@@ -53,11 +52,8 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
     )
     observer.observe(button)
     return () => observer.disconnect()
-  }, [lib.books, query, filter, sort, limit])
-  const books = useMemo(
-    () => visibleBooks(lib.books, filter, query, sort),
-    [lib.books, filter, query, sort],
-  )
+  }, [lib.books, query, filter, limit])
+  const books = useMemo(() => visibleBooks(lib.books, filter, query), [lib.books, filter, query])
   const counts = useMemo(() => {
     const c = { all: lib.books.length, want: 0, reading: 0, finished: 0, dnf: 0 }
     lib.books.forEach((b) => c[b.status]++)
@@ -65,6 +61,18 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
   }, [lib.books])
   const FilterIcon = statusIcons[filter]
   const hasBooks = lib.books.length > 0
+  const notice = lib.notice
+  const hidden = !!notice?.addedId && !books.some((b) => b.id === notice.addedId)
+  const choices = filters.map((s) => {
+    const Icon = statusIcons[s]
+    return (
+      <button key={s} aria-pressed={s === filter} onClick={() => setFilter(s)}>
+        <Icon size={17} />
+        {filterNames[s]}
+        <small>{counts[s]}</small>
+      </button>
+    )
+  })
   return (
     <main className="wrap">
       <div className="toolbar">
@@ -72,48 +80,19 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
           My <em>Library</em>
         </h1>
         {hasBooks && (
-          <>
-            <SearchBox
-              label="Search library"
-              placeholder="Search library"
-              value={query}
-              onChange={setQuery}
-              shortcut
-            />
-            <Popup
-              label={'Sort by ' + sortLabels[sort]}
-              className="sort"
-              trigger={
-                <>
-                  <ArrowDownWideNarrow size={19} />
-                  <span>{sortLabels[sort]}</span>
-                  <ChevronDown size={15} />
-                </>
-              }
-            >
-              {(Object.keys(sortLabels) as Sort[]).map((s) => (
-                <button key={s} onClick={() => setSort(s)} aria-pressed={s === sort}>
-                  {sortLabels[s]}
-                  {sort === s && <Check size={17} />}
-                </button>
-              ))}
-            </Popup>
-          </>
+          <SearchBox
+            label="Search library"
+            placeholder="Search library"
+            value={query}
+            onChange={setQuery}
+            shortcut
+          />
         )}
       </div>
       {hasBooks && (
         <div className="filterbar">
           <nav aria-label="Filter library" className="tabs">
-            {filters.map((s) => {
-              const Icon = statusIcons[s]
-              return (
-                <button key={s} aria-pressed={s === filter} onClick={() => setFilter(s)}>
-                  <Icon size={17} />
-                  {filterNames[s]}
-                  <small>{counts[s]}</small>
-                </button>
-              )
-            })}
+            {choices}
           </nav>
           <Popup
             label={'Filter by status, ' + filterNames[filter] + ' ' + counts[filter]}
@@ -126,37 +105,8 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
               </>
             }
           >
-            {filters.map((s) => {
-              const Icon = statusIcons[s]
-              return (
-                <button key={s} aria-pressed={s === filter} onClick={() => setFilter(s)}>
-                  <Icon size={17} />
-                  {filterNames[s]}
-                  <small>{counts[s]}</small>
-                </button>
-              )
-            })}
+            {choices}
           </Popup>
-          <div className="views" role="group" aria-label="Library layout">
-            <button
-              className="icon"
-              title="Grid view"
-              aria-label="Grid view"
-              aria-pressed={!list}
-              onClick={() => setList(false)}
-            >
-              <LayoutGrid size={19} />
-            </button>
-            <button
-              className="icon"
-              title="List view"
-              aria-label="List view"
-              aria-pressed={list}
-              onClick={() => setList(true)}
-            >
-              <List size={21} />
-            </button>
-          </div>
         </div>
       )}
       {lib.loadError && (
@@ -201,7 +151,7 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
           </button>
         </div>
       ) : (
-        <ul className={list ? 'books list' : 'books grid'}>
+        <ul className="books grid">
           {books.slice(0, limit).map((b) => (
             <li key={b.id}>
               <button className="book" onClick={() => open(b)}>
@@ -234,6 +184,7 @@ function Shelf({ lib, open, add }: { lib: Library; open: (b: Book) => void; add:
           Show more books
         </button>
       )}
+      {dismiss && notice && <Toast notice={notice} dismiss={dismiss} outsideFilter={hidden} />}
     </main>
   )
 }
@@ -242,7 +193,6 @@ export default function App() {
   const [panels, setPanels] = useState<Panel[]>([])
   const depth = panels.length
   const closing = useRef(false)
-  const active = useRef<Panel[]>([])
   // The URL and browser history contain no titles, searches or book IDs.
   // Keep the Forward stack only in this page's memory.
   const trail = useRef<Panel[]>([])
@@ -260,63 +210,57 @@ export default function App() {
     function pop(e: PopStateEvent) {
       closing.current = false
       const layer = e.state?.layer ?? 0
-      active.current = trail.current.slice(0, layer)
-      setPanels(active.current)
+      setPanels(trail.current.slice(0, layer))
     }
     window.addEventListener('popstate', pop)
     return () => window.removeEventListener('popstate', pop)
   }, [])
+  // Toast actions and delayed writes can outlive the panel that started them.
+  function currentPanels() {
+    return trail.current.slice(0, history.state?.layer ?? 0)
+  }
   function push(panel: Panel) {
     if (closing.current) return
     dismiss()
-    const next = [...active.current, panel]
+    const next = [...currentPanels(), panel]
     history.pushState({ layer: next.length }, '')
-    active.current = next
     trail.current = next
     setPanels(next)
   }
   function pop(count = 1) {
-    if (closing.current || active.current !== panels || !depth) return
+    if (closing.current || !depth || currentPanels().at(-1) !== panels.at(-1)) return
     closing.current = true
     history.go(-count)
   }
   function open(book: Book) {
-    const current = active.current.at(-1)
-    if (current?.kind === 'detail' && current.book.id === book.id) {
+    const current = currentPanels().at(-1)
+    if (current?.kind === 'detail' && current.id === book.id) {
       document.querySelector<HTMLButtonElement>('dialog:last-of-type .stars button')?.focus()
       return
     }
-    push({ kind: 'detail', book })
+    push({ kind: 'detail', id: book.id })
   }
   function add() {
-    push({ kind: 'add' })
+    push({ kind: 'search' })
   }
   function close() {
     pop(depth)
   }
   function content(panel: Panel) {
     switch (panel.kind) {
-      case 'add':
+      case 'search':
         return (
           <SearchPanel
             lib={lib}
             open={open}
+            target={panel.target}
             manual={(query) => push({ kind: 'manual', query })}
-            editions={(original) => push({ kind: 'editions', original })}
+            editions={(original) => push({ kind: 'editions', original, target: panel.target })}
+            done={panel.target ? () => pop() : close}
           />
         )
       case 'manual':
         return <Editor query={panel.query} lib={lib} done={close} open={open} />
-      case 'match':
-        return (
-          <SearchPanel
-            target={panel.book}
-            lib={lib}
-            open={open}
-            editions={(original) => push({ kind: 'editions', original, target: panel.book })}
-            done={() => pop()}
-          />
-        )
       case 'settings':
         return <Settings lib={lib} />
       case 'editions':
@@ -326,32 +270,31 @@ export default function App() {
             open={open}
             original={panel.original}
             target={panel.target}
-            done={() => pop(panel.target ? 2 : 1)}
+            done={panel.target ? () => pop(2) : close}
           />
         )
-      case 'edit':
-        return <Editor lib={lib} open={open} book={panel.book} done={() => pop()} />
       case 'delete':
         return <ConfirmRemove lib={lib} book={panel.book} back={() => pop()} close={close} />
+      case 'edit':
       case 'detail': {
-        const book = lib.books.find((b) => b.id === panel.book.id)
-        return book ? (
+        const book = lib.books.find((b) => b.id === panel.id)
+        if (!book) return <p className="scroll">This book is no longer in the library.</p>
+        if (panel.kind === 'edit') return <Editor lib={lib} open={open} book={book} done={() => pop()} />
+        return (
           <Detail
             book={book}
             lib={lib}
-            edit={() => push({ kind: 'edit', book })}
-            editions={() =>
-              book.workId ? push({ kind: 'editions', original: book }) : push({ kind: 'match', book })
-            }
+            edit={() => push({ kind: 'edit', id: book.id })}
+            editions={() => push({ kind: 'search', target: book })}
             remove={() => push({ kind: 'delete', book })}
           />
-        ) : (
-          <p className="scroll">This book is no longer in the library.</p>
         )
       }
     }
   }
-  const toast = lib.notice && <Toast notice={lib.notice} dismiss={dismiss} inside={depth > 0} />
+  const current = panels.at(-1)
+  const editorConflict = current?.kind === 'edit' && current.id === lib.notice?.staleId
+  const toast = lib.notice && !editorConflict && <Toast notice={lib.notice} dismiss={dismiss} inside />
   return (
     <>
       <header className="masthead">
@@ -374,13 +317,12 @@ export default function App() {
           </button>
         </div>
       </header>
-      <Shelf lib={lib} open={open} add={add} />
-      {!depth && toast}
+      <Shelf lib={lib} open={open} add={add} dismiss={depth ? undefined : dismiss} />
       {panels.map((panel, i) => (
         <Sheet
-          title={titles[panel.kind]}
+          title={panel.kind === 'search' && panel.target ? 'Find edition' : titles[panel.kind]}
           key={i}
-          wide={panel.kind === 'add' || panel.kind === 'match' || panel.kind === 'editions'}
+          wide={panel.kind === 'search' || panel.kind === 'editions'}
           nav={{ back: () => pop(), close, depth: i + 1 }}
           toast={i === depth - 1 ? toast : null}
         >

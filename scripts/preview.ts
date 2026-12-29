@@ -58,6 +58,12 @@ try {
         if (msg.type() === 'error') errors.push(msg.text())
       })
       async function snap(view: string, keep = false) {
+        // Chromium may not have started loading lazy covers on the first frame.
+        await page.waitForFunction(() =>
+          [...document.images].every(
+            (el) => el.getBoundingClientRect().top >= innerHeight || el.complete,
+          ),
+        )
         await page.evaluate(async () => {
           await document.fonts.ready
           await Promise.all(
@@ -77,6 +83,7 @@ try {
       await snap('empty', width === 375)
       await page.locator('.masthead .primary').click()
       await page.getByLabel('Search Open Library').fill('The')
+      await page.getByRole('button', { name: 'Search', exact: true }).click()
       await page.locator('.result').first().waitFor()
       await snap('search', width === 430)
       await page.unroute('**/api/books')
