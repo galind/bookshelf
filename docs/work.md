@@ -20,7 +20,9 @@ The check runs Prettier, ESLint, TypeScript, Node tests, the production build an
 | Release logic                     | `npm run release:rehearse` simulates publication with no Docker, credentials or network. See [releases](releases.md).                                                                                |
 | Workflows and containers          | `actionlint`, `sh -n scripts/container-smoke.sh`, `shellcheck scripts/container-smoke.sh`, `docker compose --env-file .env.example -f compose.example.yaml config --quiet`, `npm run test:container` |
 
-Node tests create temporary SQLite libraries and synthetic BookLogr snapshots. Playwright starts its own fixture server on loopback port 4891 and clears its library between tests. Keep that port free. Never redirect tests at a running library. `npm run dev` and `npm start` normally share `data/`. `npm run demo` persists changes in `.demo/`.
+Node tests create temporary SQLite libraries and synthetic BookLogr snapshots. Playwright starts its own fixture server on loopback port 4891 and clears its library between tests. Run one full check at a time across worktrees. Never redirect tests at a running library.
+
+The [T3 Dev action](../t3.json) uses a free port and stores books in this worktree’s `.tmp/dev/`. It can still contact Open Library. Use the Playwright catalog fixtures for offline checks. Running `npm run dev` directly normally shares `data/` with `npm start`. `npm run demo` persists changes in `.demo/`.
 
 For a disposable manual session after building, record the temporary path and remove only that directory after stopping.
 
