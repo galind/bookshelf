@@ -1,6 +1,6 @@
 # Working on Bookshelf
 
-Bookshelf is a private reading tracker for one person. Think of a bookshop, one free hand and ten seconds to recognize the right edition and save it. Protect one-tap add, edition choice, undo, keyboard and touch access, and the dark green, cream and brass library with covers first. Keep title-only manual entry useful when Open Library fails. Keep library search local. Leave out accounts, analytics, social features, progress and goals.
+Bookshelf is a private reading tracker for one person. Think of a bookshop, one free hand and ten seconds to recognize the right edition and save it. Protect one-tap add, edition choice, undo, keyboard and touch access, and the cover-first Imprint design with system light and dark themes. Keep title-only manual entry useful when Open Library fails. Keep library search local. Leave out accounts, analytics, social features, progress and goals.
 
 ## Follow a book
 
