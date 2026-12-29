@@ -49,7 +49,6 @@ export function Cover({ book, priority = false }: { book: Metadata; priority?: b
       ) : (
         <span className="fallback">
           <span>{book.title}</span>
-          <i>✦</i>
           <small>{book.author}</small>
         </span>
       )}

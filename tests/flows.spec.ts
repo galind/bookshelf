@@ -34,9 +34,12 @@ test.afterEach(async ({ page }) => {
   expect([...errors]).toEqual([])
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true)
 })
-test('title-only offline add, edit, reload, failed save and guarded removal', async ({ page }) => {
+test('title-only offline add, edit, reload, failed save and guarded removal', async ({
+  page,
+  isMobile,
+}) => {
   await start(page)
-  await button(page, 'Add your first book').click()
+  await button(page, isMobile ? 'Add book' : 'Add your first book').click()
   const query = page.getByRole('searchbox', { name: 'Search Open Library' })
   await expect(query).toBeFocused()
   await query.fill('Night Letters')
@@ -517,16 +520,41 @@ test('large library renders in batches and instantly finds a title outside the r
   await page.locator('.book').click()
   await expect(modal(page).locator('h3')).toHaveText('Collection 2499')
 })
+test('system theme changes keep the shelf and open search intact', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await page.request.post('/api/import', { data: seed })
+  await start(page)
+  const root = page.locator('html')
+  await expect(root).toHaveCSS('background-color', 'rgb(252, 250, 246)')
+  const local = page.getByRole('searchbox', { name: 'Search library' })
+  await local.fill('Gatsby')
+  await button(page, 'Add book').click()
+  const lookup = modal(page).getByRole('searchbox')
+  await lookup.fill('Night Letters')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(root).toHaveCSS('background-color', 'rgb(27, 25, 24)')
+  await expect(modal(page)).toHaveCSS('background-color', 'rgb(27, 25, 24)')
+  await expect(lookup).toHaveValue('Night Letters')
+  await close(page)
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(root).toHaveCSS('background-color', 'rgb(252, 250, 246)')
+  await expect(local).toHaveValue('Gatsby')
+  await expect(page.locator('.book')).toHaveCount(1)
+})
+
 test('accessible controls on empty, library, detail, edit and add screens', async ({ page }) => {
   const { AxeBuilder } = await import('@axe-core/playwright')
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const check = async () => {
-    const report = await new AxeBuilder({ page })
-      .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
-      .analyze()
-    expect(report.violations.map((v) => [v.id, v.nodes[0].target, v.nodes[0].failureSummary])).toEqual(
-      [],
-    )
+    for (const colorScheme of ['light', 'dark'] as const) {
+      await page.emulateMedia({ colorScheme })
+      const report = await new AxeBuilder({ page })
+        .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
+        .analyze()
+      expect(report.violations.map((v) => [v.id, v.nodes[0].target, v.nodes[0].failureSummary])).toEqual(
+        [],
+      )
+    }
   }
   await start(page)
   await expect(page.getByText('Your shelf is empty')).toBeVisible()

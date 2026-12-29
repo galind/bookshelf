@@ -59,7 +59,6 @@ function Shelf({
     lib.books.forEach((b) => c[b.status]++)
     return c
   }, [lib.books])
-  const FilterIcon = statusIcons[filter]
   const hasBooks = lib.books.length > 0
   const notice = lib.notice
   const hidden = !!notice?.addedId && !books.some((b) => b.id === notice.addedId)
@@ -75,11 +74,8 @@ function Shelf({
   })
   return (
     <main className="wrap">
-      <div className="toolbar">
-        <h1>
-          My <em>Library</em>
-        </h1>
-        {hasBooks && (
+      {hasBooks && (
+        <div className="toolbar">
           <SearchBox
             label="Search library"
             placeholder="Search library"
@@ -87,10 +83,6 @@ function Shelf({
             onChange={setQuery}
             shortcut
           />
-        )}
-      </div>
-      {hasBooks && (
-        <div className="filterbar">
           <nav aria-label="Filter library" className="tabs">
             {choices}
           </nav>
@@ -99,7 +91,6 @@ function Shelf({
             className="mobile-filter"
             trigger={
               <>
-                <FilterIcon size={18} />
                 {filterNames[filter]} <small>{counts[filter]}</small>
                 <ChevronDown size={16} />
               </>
@@ -196,12 +187,6 @@ export default function App() {
   // The URL and browser history contain no titles, searches or book IDs.
   // Keep the Forward stack only in this page's memory.
   const trail = useRef<Panel[]>([])
-  const [scrolled, setScrolled] = useState(false)
-  useEffect(() => {
-    const observer = new IntersectionObserver(([entry]) => setScrolled(!entry.isIntersecting))
-    observer.observe(document.querySelector('.masthead')!)
-    return () => observer.disconnect()
-  }, [])
   const lib = useLibrary(open)
   const { notify } = lib
   const dismiss = useCallback(() => notify(null), [notify])
@@ -299,10 +284,10 @@ export default function App() {
     <>
       <header className="masthead">
         <div className="wrap">
-          <div className="brand">
+          <h1 className="brand">
             <img alt="" src="/mark.svg" />
             Bookshelf
-          </div>
+          </h1>
           <button
             className="icon settings-button"
             title="Library settings"
@@ -311,10 +296,12 @@ export default function App() {
           >
             <Settings2 size={21} />
           </button>
-          <button className={'primary' + (scrolled && !lib.notice ? ' floating' : '')} onClick={add}>
-            <Plus />
-            Add book
-          </button>
+          <div className="add-bar">
+            <button className="primary" onClick={add}>
+              <Plus />
+              Add book
+            </button>
+          </div>
         </div>
       </header>
       <Shelf lib={lib} open={open} add={add} dismiss={depth ? undefined : dismiss} />

@@ -2,7 +2,7 @@
 
 Bookshelf is a private reading tracker for one person. Save a book with just a title or find the exact edition on Open Library. Browse your covers, update your reading status and rate a book whenever you like.
 
-![Bookshelf's dark library grid with illustrated covers, reading statuses and star ratings](preview/library-1440.png)
+![Bookshelf’s light library grid with illustrated covers, reading statuses and star ratings](preview/library-1440.png)
 
 ## Start a library
 
@@ -18,7 +18,9 @@ Open [Bookshelf on this computer](http://127.0.0.1:3000). One process serves the
 
 For a separate sample library, run `npm run demo` and open [the demo](http://127.0.0.1:4173). The 18 sample records and your edits stay in `.demo/`. Stop with Ctrl+C or `npm run demo:stop`.
 
-[Desktop](preview/library-1440.png) · [Phone](preview/library-375.png) · [Add book](preview/search-430.png) · [Rating](preview/rating-430.png) · [Empty library](preview/empty-375.png) · [Books without jackets](preview/bindings-1440.png)
+Bookshelf follows your system’s light or dark appearance, including changes while the app is open.
+
+[Desktop](preview/library-1440.png) · [Dark desktop](preview/library-dark-1440.png) · [Phone](preview/library-375.png) · [Dark phone](preview/library-dark-375.png) · [Add book](preview/search-430.png) · [Rating](preview/rating-430.png) · [Empty library](preview/empty-375.png) · [Books without jackets](preview/bindings-1440.png)
 
 ## Everyday use
 

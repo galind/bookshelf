@@ -50,6 +50,7 @@ try {
         viewport: { width, height },
         isMobile: phone,
         hasTouch: width < 900,
+        colorScheme: 'light',
         reducedMotion: 'reduce',
       })
       const errors: string[] = []
@@ -91,6 +92,8 @@ try {
       await page.reload()
       await page.locator('.book').first().waitFor()
       await snap('library', width === 1440 || width === 375)
+      await page.emulateMedia({ colorScheme: 'dark' })
+      await snap('library-dark', width === 1440 || width === 375)
       await page.locator('.book').nth(9).click()
       await page.locator('.rating').waitFor()
       await snap('rating', width === 430)
