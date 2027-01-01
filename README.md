@@ -46,7 +46,7 @@ To try changes from this checkout, use the Node instructions above. The [publish
 ```sh
 docker run -d --name bookshelf --restart unless-stopped \
   -p 127.0.0.1:3000:3000 -v bookshelf_library:/data \
-  ghcr.io/galind/bookshelf:1.0.1
+  ghcr.io/galind/bookshelf:1.1.1
 ```
 
 For private HTTPS access, follow the [Compose and Caddy guide](docs/hosting.md#private-deployment-with-compose). Bookshelf has no sign-in screen. Keep it on a trusted network.
